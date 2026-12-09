@@ -33,12 +33,11 @@ def pack16(values) -> bytes:
 
 
 def test_zero_line():
-    # mode, base+delta (1 + 8 + 4, width 0), same sign (2), tz = 7 (3), no mantissas
     assert roundtrip(bytes(LINE)) == 1 + 1 + 8 + 4 + 2 + 3
 
 
 def test_single_exponent_shared_sign():
-    vals = [(0x7F << 7) | (i * 3 % 128) for i in range(N)]  # 1.0 .. 2.0, positive
+    vals = [(0x7F << 7) | (i * 3 % 128) for i in range(N)]
     assert roundtrip(pack16(vals)) == 1 + 13 + 2 + 3 + N * 7
 
 
@@ -53,15 +52,13 @@ def test_base_delta_exponents():
 
 
 def test_dictionary_beats_wide_delta():
-    # Zeros next to normal weights: delta width would be 7 bits, the dictionary needs 1.
     vals = [0 if i % 2 else (0x78 << 7) | (i + 1) for i in range(N)]
     dict_bits = 1 + 5 + 2 * 8 + N * 1
     assert roundtrip(pack16(vals)) == 1 + dict_bits + 2 + 3 + N * 7
 
 
 def test_common_trailing_zeros_dropped():
-    # 0..31 as bf16: exponents {0, 127..131} (dictionary of 6), and no value uses more
-    # than the top 4 mantissa bits, so 3 low bits are dropped from every mantissa.
+    # exponents {0, 127..131}; no mantissa uses its low 3 bits
     vals = [bf16(float(i)) for i in range(N)]
     exp_bits = 1 + 5 + 6 * 8 + N * 3
     assert roundtrip(pack16(vals)) == 1 + exp_bits + 2 + 3 + N * 4
@@ -100,7 +97,6 @@ def test_roundtrip_random(line):
 
 @st.composite
 def float_line(draw):
-    """Weight-like bf16 lines: narrow exponent band, random mantissas, some zeros/repeats."""
     centre = draw(st.integers(1, 250))
     spread = draw(st.integers(0, 5))
     vals = []

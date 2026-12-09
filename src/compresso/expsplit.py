@@ -1,34 +1,19 @@
-"""Exponent/mantissa split compression for float lines (issue #12).
+"""Exponent/mantissa split compression (issue #12).
 
-Each value in a line is split into its sign, exponent and mantissa fields, and the
-three fields are coded as separate streams. LLM tensors keep their exponents in a
-narrow band while the mantissa bits look random, so only the exponent stream is
-compressed hard.
+ZipNN and DFloat11 split bf16 weights into exponent and sign+mantissa streams and
+entropy-code the exponents of a whole tensor. Changes for independent 64 B lines:
+  - Exponents use base + fixed-width delta or a per-line dictionary, whichever is
+    smaller. No entropy coder and no state shared between lines.
+  - The sign stays out of the exponent field: weight signs are near random, so it
+    would double the exponent spread.
+  - Mantissas are raw, minus low bits that are zero in every value of the line.
+  - Raw fallback behind a 1-bit mode flag.
 
-Source idea: ZipNN (Hershcovitch et al., 2024) and DFloat11 (Zhang et al., 2025)
-split bf16 weights into exponent and sign+mantissa streams and entropy-code the
-exponents of a whole tensor. OUR CHOICE for 64 B lines:
-  - No entropy coder and no state outside the line. The exponents are coded as either
-    base + fixed-width delta (base = smallest exponent in the line) or a dictionary
-    of the distinct exponents plus a fixed-width index per value, whichever is smaller.
-    Both are a min/OR-reduce plus a shift in hardware.
-  - The sign is not grouped with the exponent (the issue's first sketch). Signs of
-    weights are close to random, and a mixed-sign line would double the exponent
-    spread. The signs are one flag when they all match, else stored raw.
-  - Mantissas are raw, except that low bits which are zero in every value of the line
-    are dropped (one count per line). That catches zero lines, values cast up from a
-    narrower type, and small-integer data.
-  - A 1-bit mode flag in front; the line is stored raw if coding doesn't help, so a
-    line never costs more than raw + 1 bit.
-
-Stream layout (MSB-first, see bitstream.py):
-  mode[1]                         1 = raw line follows
-  exp_kind[1]                     0 = base+delta, 1 = dictionary
-    base+delta: base[E] width[len(E)] delta[width] x n
-    dictionary: (k-1)[len(n-1)] entry[E] x k index[ceil(log2 k)] x n
-  same_sign[1]                    1 -> sign[1], 0 -> sign[1] x n
-  tz[len(M)]                      low mantissa bits that are zero in every value
-  mantissa[M - tz] x n
+Layout: mode[1], then
+  exp_kind[1]  0: base[E] width[len(E)] delta[width] x n
+               1: (k-1)[len(n-1)] entry[E] x k index[ceil(log2 k)] x n
+  same_sign[1] 1: sign[1]   0: sign[1] x n
+  tz[len(M)] mantissa[M - tz] x n
 """
 
 from dataclasses import dataclass
@@ -55,8 +40,6 @@ FORMATS = {f.name: f for f in (BF16, FP16, FP32)}
 
 @dataclass(frozen=True)
 class ExpSplitConfig:
-    # Float layout of every value in the line. The issue's default is bf16, which is
-    # what the LLM dumps hold. Lossless for any data; a wrong format only costs ratio.
     fmt: FloatFormat = BF16
     line_bytes: int = 64
     byteorder: str = "little"
@@ -162,7 +145,6 @@ def _encode(w: BitWriter, line: bytes, cfg: ExpSplitConfig) -> None:
 
 
 def compress_line(line: bytes, cfg: ExpSplitConfig = CONFIG) -> tuple[bytes, int]:
-    """Compress one line. Returns (payload, size_bits)."""
     if len(line) != cfg.line_bytes:
         raise ValueError(f"expected {cfg.line_bytes} bytes, got {len(line)}")
     w = BitWriter()
@@ -176,7 +158,6 @@ def compress_line(line: bytes, cfg: ExpSplitConfig = CONFIG) -> tuple[bytes, int
 
 
 def decompress_line(payload: bytes, size_bits: int, cfg: ExpSplitConfig = CONFIG) -> bytes:
-    """Inverse of compress_line (must use the same cfg). Returns the original line."""
     r = BitReader(payload, size_bits)
     n = cfg.n_values
     if r.read(1):

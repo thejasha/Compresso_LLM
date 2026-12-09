@@ -7,7 +7,7 @@ DUMP    ?= data/sample.bin
 ALGO    ?= bpc
 ARGS    ?=
 
-.PHONY: help setup test test-fast lint format run validate bench clean distclean sim-setup sim-hello sim-writebacks sim-stub-replay
+.PHONY: help setup test test-fast lint format run validate bench clean distclean sim-setup sim-hello sim-writebacks sim-rewrite-hot sim-stub-replay
 
 help:
 	@echo "make setup      create .venv and install the package + dev tools"
@@ -22,8 +22,9 @@ help:
 	@echo "make distclean  clean + remove .venv"
 	@echo "make sim-setup      clone and build gem5 (Linux). GEM5_JOBS=2 by default"
 	@echo "make sim-hello      run gem5 hello-world"
-	@echo "make sim-writebacks   record DRAM writebacks from write_array into data/traces/"
-	@echo "make sim-stub-replay  fake control vs Compresso replay on TRACE=data/traces/write_array/writebacks.bin"
+	@echo "make sim-writebacks   record DRAM writebacks (WORKLOAD=write_array|rewrite_hot)"
+	@echo "make sim-rewrite-hot  rewrite-heavy capture for #17 (WORKLOAD=rewrite_hot)"
+	@echo "make sim-stub-replay  fake control vs Compresso replay on TRACE=..."
 
 setup: $(VENV)/.installed
 
@@ -70,7 +71,10 @@ sim-hello:
 sim-writebacks:
 	bash sim/run-writebacks.sh
 
-TRACE ?= data/traces/write_array/writebacks.bin
+sim-rewrite-hot:
+	WORKLOAD=rewrite_hot TRACE_NAME=rewrite_hot bash sim/run-writebacks.sh
+
+TRACE ?= data/traces/rewrite_hot/writebacks.bin
 
 sim-stub-replay:
 	$(PYTHON) sim/stub_replay.py $(TRACE)

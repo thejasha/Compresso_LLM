@@ -40,18 +40,10 @@ text = path.read_text()
 begin = "COMPRESSO_WB_TRACE_BEGIN"
 end = "COMPRESSO_WB_TRACE_END"
 
-# Refresh include block.
-while f"// {begin}" in text and f"// {end}" in text:
-    # Only strip include blocks that mention compresso_wb_trace.hh
-    a = text.index(f"// {begin}")
-    b = text.index(f"// {end}", a) + len(f"// {end}")
-    block = text[a:b]
-    if "compresso_wb_trace.hh" in block or "compressoMaybeDumpSnapshot" in block or "compressoLogWrite" in block:
-        if b < len(text) and text[b] == "\n":
-            b += 1
-        text = text[:a] + text[b:]
-    else:
-        break
+# Already fully hooked: leave the file alone.
+if "compresso_wb_trace.hh" in text and "compressoLogWrite(this, pkt)" in text:
+    print("abstract_mem.cc: already hooked; leaving as-is")
+    raise SystemExit(0)
 
 include_block = f'// {begin}\n#include "mem/compresso_wb_trace.hh"\n// {end}\n'
 needle = '#include "mem/abstract_mem.hh"\n'

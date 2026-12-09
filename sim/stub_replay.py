@@ -31,9 +31,15 @@ RECORD_SIZE = struct.calcsize(RECORD_FMT)
 
 
 def fake_size(payload: bytes) -> int:
+    """Toy sizes that change with pattern: zeros < patterned < noise."""
     if payload == bytes(64):
         return 0
-    return 32
+    nuniq = len(set(payload))
+    if nuniq <= 4:
+        return 8
+    if nuniq <= 16:
+        return 32
+    return 64
 
 
 def replay(records: list[tuple[int, int, bytes]], mode: str) -> dict:

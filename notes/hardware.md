@@ -64,12 +64,13 @@ LLM dumps stay with the LLM / capacity track. Full llama.cpp inside gem5 is usua
 - [x] Document gem5 config vs Compresso Table III — `notes/table3-config.md`
 - [x] Stub replay on the real trace — `sim/stub_replay.py` → `results/stub_replay_write_array.md`
 
-### After progress report
+### After progress report (GitHub)
 
-- [ ] Longer / more realistic gem5 run (CAE as needed)
-- [ ] Control vs Compresso traffic replay using group mates' compressor
-- [ ] LLM-related recording if feasible
-- [ ] Depth 3/4 only if Dec 15 still has slack
+- [x] [#5](https://github.com/thejasha/Compresso_LLM/issues/5) First-cut writeback tooling — **closed / done**
+- [ ] [#17](https://github.com/thejasha/Compresso_LLM/issues/17) Rewrite-heavy gem5 writeback trace for dynamic model *(do next)*
+- [ ] [#18](https://github.com/thejasha/Compresso_LLM/issues/18) Longer / Table-III-closer capture on CAE
+- [ ] [#19](https://github.com/thejasha/Compresso_LLM/issues/19) Handoff: dynamic traffic numbers from gem5 traces
+- [ ] LLM-related recording if feasible; depth 3/4 only if Dec 15 still has slack
 
 ## Trace format (agreed with the group)
 
@@ -121,3 +122,4 @@ bash sim/run-hello.sh
 | 2026-11-22 | Started writeback capture: write_array workload, gem5 AbstractMemory hook, run script, Python reader |
 | 2026-11-22 | First real trace: `data/traces/write_array/` with 152 writebacks + 32 MiB snapshot |
 | 2026-11-23 | Table III comparison note; stub replay on write_array trace |
+| 2026-12-09 | Filed hardware follow-ups #17–#19; progress comment on #5 |

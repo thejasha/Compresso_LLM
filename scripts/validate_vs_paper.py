@@ -215,6 +215,47 @@ def pct(a: float, b: float) -> str:
     return f"{100 * (a / b - 1):+.1f}%"
 
 
+def notes(res: dict[str, dict], fig2: dict, paper_name: dict[str, str]) -> str:
+    """Notes section: zeusmp's pull on the averages, and Graph500 head to head."""
+    out = ["## Notes\n"]
+    names = sorted(res)
+    z = [n for n in names if paper_name.get(n) == "zeusmp"]
+    if z:
+        p_all = [fig2[b]["bpc_linepack"] for b in fig2 if b != "Average"]
+        p_noz = [fig2[b]["bpc_linepack"] for b in fig2 if b not in ("Average", "zeusmp")]
+        o_all = [res[n]["line_ratio"] for n in names]
+        o_noz = [res[n]["line_ratio"] for n in names if n not in z]
+        out += [
+            ("**zeusmp skews the paper's average.** Its Fig. 2 bar is "
+            f"{fig2['zeusmp']['bpc_linepack']:.2f} (clipped at 4 and labelled 7), over 3x any other "
+            f"benchmark; ours is {res[z[0]]['line_ratio']:.2f}. BPC+LinePack, Fig. 2 level:\n"),
+            "| | All | Without zeusmp |",
+            "|---|---|---|",
+            f"| Paper | {mean(p_all):.3f} | {mean(p_noz):.3f} |",
+            f"| Ours | {mean(o_all):.3f} | {mean(o_noz):.3f} |",
+            f"| Gap | {pct(mean(o_all), mean(p_all))} | {pct(mean(o_noz), mean(p_noz))} |\n",
+            "Without zeusmp the paper's Fig. 2 average is the 1.85x of its headline.\n",
+        ]  # fmt: skip
+    g = [n for n in names if paper_name.get(n) == "Graph500"]
+    if g:
+        m, p = res[g[0]], fig2["Graph500"]
+        out += [
+            ("**Graph500, same program as the paper** (paper values are exact: the figure's bars "
+            "sit on 2-decimal values):\n"),
+            "| Metric | Paper | Ours | Diff |",
+            "|---|---|---|---|",
+            (f"| BPC + LinePack (Fig. 2) | {p['bpc_linepack']:.2f} | {m['line_ratio']:.3f} | "
+            f"{pct(m['line_ratio'], p['bpc_linepack'])} |"),
+            (f"| BPC + LCP (Fig. 2) | {p['bpc_lcp']:.2f} | {m['lcp_line_ratio']:.3f} | "
+            f"{pct(m['lcp_line_ratio'], p['bpc_lcp'])} |"),
+            f"| BDI + LinePack / LCP | {p['bdi_linepack']:.2f} / {p['bdi_lcp']:.2f} | - | needs #9 |",
+            (f"| Page ratio, 8 sizes (with metadata) | - | {m['page_ratio']:.3f} "
+            f"({m['page_ratio_md']:.3f}) | |"),
+            f"| Pages stored uncompressed | - | {m['uncompressed_page_pct']:.1f}% | |\n",
+        ]  # fmt: skip
+    return "\n".join(out)
+
+
 def report(
     res: dict[str, dict], fig2: dict, paper_name: dict[str, str], base: float, secs: float,
     word_bits: int,
@@ -291,6 +332,7 @@ def report(
         w("| " + " | ".join(r) + " |")
     w("")
 
+    w(notes(res, fig2, paper_name))
     w("## Per benchmark detail\n")
     keys = ["mib", "zero_page_pct", "line_ratio_unbinned", "line_ratio", "page_ratio",
             "page_ratio_md", "page_ratio_4sizes", "page_ratio_bins8", "page_ratio_bins22",

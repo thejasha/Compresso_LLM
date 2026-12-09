@@ -215,6 +215,10 @@ def pct(a: float, b: float) -> str:
     return f"{100 * (a / b - 1):+.1f}%"
 
 
+def col_of(res: dict[str, dict], k: str) -> list[float]:
+    return [res[n][k] for n in sorted(res)]
+
+
 def notes(res: dict[str, dict], fig2: dict, paper_name: dict[str, str]) -> str:
     """Notes section: zeusmp's pull on the averages, and Graph500 head to head."""
     out = ["## Notes\n"]
@@ -234,8 +238,33 @@ def notes(res: dict[str, dict], fig2: dict, paper_name: dict[str, str]) -> str:
             f"| Paper | {mean(p_all):.3f} | {mean(p_noz):.3f} |",
             f"| Ours | {mean(o_all):.3f} | {mean(o_noz):.3f} |",
             f"| Gap | {pct(mean(o_all), mean(p_all))} | {pct(mean(o_noz), mean(p_noz))} |\n",
-            "Without zeusmp the paper's Fig. 2 average is the 1.85x of its headline.\n",
+            ("Without zeusmp the paper's Fig. 2 average happens to be 1.849, but the 1.85x "
+             "headline is a different number: page level with 8 page sizes (§IV-A1), compared "
+             "below.\n"),
         ]  # fmt: skip
+    pz = [n for n in names if n not in z]
+    out += [
+        ("**Compresso's headline is page level** (§IV-A1: \"8 page sizes can achieve an average "
+        "compression ratio of 1.85, but 4 page sizes only reach 1.59\"). Lines packed with "
+        "LinePack, then rounded up to a 512 B page size:\n"),
+        "| | Paper | Ours (arith.) | Gap | Ours without zeusmp |",
+        "|---|---|---|---|---|",
+        (f"| LinePack + 8 page sizes (Compresso) | 1.85 | {mean(col_of(res, 'page_ratio')):.3f} | "
+        f"{pct(mean(col_of(res, 'page_ratio')), 1.85)} | {mean([res[n]['page_ratio'] for n in pz]):.3f} |"),
+        (f"| ... + 64 B metadata per page | not stated | {mean(col_of(res, 'page_ratio_md')):.3f} | "
+        f"{pct(mean(col_of(res, 'page_ratio_md')), 1.85)} | {mean([res[n]['page_ratio_md'] for n in pz]):.3f} |"),
+        (f"| LinePack + 4 page sizes | 1.59 | {mean(col_of(res, 'page_ratio_4sizes')):.3f} | "
+        f"{pct(mean(col_of(res, 'page_ratio_4sizes')), 1.59)} | "
+        f"{mean([res[n]['page_ratio_4sizes'] for n in pz]):.3f} |"),
+        (f"| Fig. 2 level (no page rounding), reference | 2.03 | {mean(col_of(res, 'line_ratio')):.3f} | "
+        f"{pct(mean(col_of(res, 'line_ratio')), 2.03)} | {mean([res[n]['line_ratio'] for n in pz]):.3f} |\n"),
+        ("Page rounding costs the paper 2.03 -> 1.85 (-8.5%) and us "
+        f"{mean(col_of(res, 'line_ratio')):.2f} -> {mean(col_of(res, 'page_ratio')):.2f} "
+        f"({pct(mean(col_of(res, 'page_ratio')), mean(col_of(res, 'line_ratio')))}). The paper gives only "
+        "the page-level average, so zeusmp can't be removed from its side; its zeusmp is about 2x "
+        "ours, so its 1.85 is likely lifted more by zeusmp than ours. The paper doesn't say whether "
+        "1.85 includes the 64 B metadata.\n"),
+    ]  # fmt: skip
     g = [n for n in names if paper_name.get(n) == "Graph500"]
     if g:
         m, p = res[g[0]], fig2["Graph500"]

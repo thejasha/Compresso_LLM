@@ -24,7 +24,7 @@ import glob
 import json
 import os
 import sys
-from concurrent.futures import ProcessPoolExecutor
+from concurrent.futures import ProcessPoolExecutor, as_completed
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -183,11 +183,25 @@ def main(argv: list[str] | None = None) -> int:
         return 2
     out = Path(args.out)
     out.mkdir(parents=True, exist_ok=True)
+    # One JSON per trace, written as soon as it's done: a rerun skips finished traces.
+    cache = out / ("per_trace_steps" if args.steps else "per_trace")
+    cache.mkdir(exist_ok=True)
     results = {}
+    todo = []
+    for d in dirs:
+        f = cache / f"{Path(d).name}.json"
+        if f.is_file():
+            results[Path(d).name] = json.loads(f.read_text())
+        else:
+            todo.append(d)
+    todo.sort(key=lambda d: Path(d, "writebacks.bin").stat().st_size, reverse=True)  # longest first
     with ProcessPoolExecutor(args.jobs) as ex:
-        for name, rows in ex.map(run_one, dirs, [args.steps] * len(dirs)):
+        futs = {ex.submit(run_one, d, args.steps): d for d in todo}
+        for fut in as_completed(futs):
+            name, rows = fut.result()
+            (cache / f"{name}.json").write_text(json.dumps(rows))
             results[name] = rows
-            print(f"done {name}", file=sys.stderr)
+            print(f"done {name} ({len(results)}/{len(dirs)})", file=sys.stderr, flush=True)
     with open(out / "fig6_ours.csv", "w", newline="") as f:
         w = None
         for name, rows in sorted(results.items()):

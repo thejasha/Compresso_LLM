@@ -9,6 +9,7 @@ __pycache__/
 # Large data: never commit dumps or models
 data/*
 !data/.gitkeep
+!data/README.md
 !data/traces/
 data/traces/**
 !data/traces/**/

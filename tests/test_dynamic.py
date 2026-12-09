@@ -208,9 +208,17 @@ def test_counters_saturate_and_underflow_decrements_local():
 
 def test_lru_metadata_cache():
     c = dynamic.MetadataCache(entries=4, ways=2)  # 2 sets
-    assert [c.access(p) for p in (0, 2, 0, 4)] == [None, None, None, 2]  # 2 was LRU in set 0
-    assert c.access(1) is None and c.misses == 4 and c.hits == 1
+    assert [c.access(p) for p in (0, 2, 0, 4)] == [[], [], [], [2]]  # 2 was LRU in set 0
+    assert c.access(1) == [] and c.misses == 4 and c.hits == 1
     assert dynamic.MetadataCache().n_sets == 192  # 96 KB / 64 B / 8 ways
+
+
+def test_metadata_cache_half_entries_share_a_way():
+    # One set of 2 ways = 128 B: four 32 B entries fit, a 64 B one then evicts two.
+    c = dynamic.MetadataCache(entries=2, ways=2)
+    assert [c.access(p, 32) for p in (0, 1, 2, 3)] == [[], [], [], []]
+    assert c.access(4, 64) == [0, 1]
+    assert c.access(2, 64) == [3]  # entry grew: 2 (64) + 4 (64) = 128 B
 
 
 def test_repack_on_eviction_frees_chunks():
@@ -331,27 +339,46 @@ def test_writeback_outside_the_snapshot_starts_from_a_zero_page(tmp_path):
     assert stats.writebacks == 1 and stats.expansions == 1
 
 
-def test_fig6_each_optimisation_reduces_extra_accesses(tmp_path):
+def test_fig6_steps_follow_the_paper(tmp_path):
     snap, recs = trace.random_rewrites(pages=16, writes=2048, seed=0)
     d = trace.write_trace(tmp_path / "t", snap, recs)
-    small_cache = DynamicConfig(md_cache_entries=4, md_cache_ways=2)  # 16 pages don't fit
-    rows = dynamic.fig6(d, small_cache)
-    names = [r["config"] for r in rows]
-    assert names == ["naive", "+inflation_room", "+predictor", "+expansion", "+repacking"]
-    extra = [r["extra_accesses"] for r in rows]
-    assert extra[0] > extra[1] > extra[2] > extra[3]
-    # Repacking costs accesses but wins back what the predictor gave up (Fig. 7).
-    ratio = [r["ratio_end"] for r in rows]
-    assert rows[4]["repacks"] > 0 and ratio[4] > ratio[3]
+    rows = dynamic.fig6(d)
+    steps8 = [r["step"] for r in rows if r["bar"] == "8 sizes"]
+    steps4 = [r["step"] for r in rows if r["bar"] == "4 sizes"]
+    assert steps8 == ["baseline", "+aligned_bins", "+predictor", "+expansion", "+md_cache_opt"]
+    assert steps4 == ["baseline", "+aligned_bins", "+predictor", "+md_cache_opt"]  # no expansion
+    fig7 = [r["step"] for r in rows if r["bar"] == "Fig. 7"]
+    assert fig7 == ["no repacking", "repacking"]
+    r8 = {r["step"]: r for r in rows if r["bar"] == "8 sizes"}
+    # 0/8/32/64 bins split fewer lines than 0/22/44/64 (§IV-B1).
+    assert r8["+aligned_bins"]["split_accesses"] < r8["baseline"]["split_accesses"]
+    # All optimisations together beat the baseline.
+    assert r8["+md_cache_opt"]["total_extra"] < r8["baseline"]["total_extra"]
 
 
-def test_sequential_stream_gains_nothing_from_the_inflation_room_alone(tmp_path):
-    # Nothing sits after a line written in order, so the naive move is free too;
-    # the predictor is what helps here (§IV-B2).
+def test_fig7_repacking_recovers_lost_compression():
+    """Page 0 (2048 B) loses 40 of its 64 lines: 768 B of data would fit 1024 B.
+    Without repacking it keeps 2048 B; with it, evicting page 0 shrinks it."""
+    steps = {step: cfg for bar, step, cfg in dynamic.fig6_steps() if bar == "Fig. 7"}
+    out = {}
+    for name, cfg in steps.items():
+        m = _model(replace(cfg, md_cache_entries=1, md_cache_ways=1), [32] * 64, _eights())
+        for line in range(40):
+            m.write(0, line, 0)
+        m.write(1, 0, 8)  # evicts page 0
+        out[name] = m.finish()
+    off, on = out["no repacking"], out["repacking"]
+    assert off.ratio_ideal == on.ratio_ideal == pytest.approx(8192 / (1024 + 512))
+    assert off.ratio_end == pytest.approx(8192 / (2048 + 512)) and off.ratio_loss_pct > 0
+    assert on.ratio_end == on.ratio_ideal and on.ratio_loss_pct == 0
+
+
+def test_sequential_stream_gains_from_the_predictor(tmp_path):
+    # Zero pages filled with incompressible lines in order (§IV-B2): the predictor helps.
     snap, recs = trace.zero_then_incompressible(pages=8, seed=0)
     d = trace.write_trace(tmp_path / "t", snap, recs)
-    extra = [r["extra_accesses"] for r in dynamic.fig6(d)]
-    assert extra[0] == extra[1] > extra[2]
+    r8 = {r["step"]: r for r in dynamic.fig6(d) if r["bar"] == "8 sizes"}
+    assert r8["+predictor"]["extra_accesses"] < r8["+aligned_bins"]["extra_accesses"]
 
 
 def test_replay_lines_becoming_compressible_repack_on_eviction(tmp_path):
@@ -392,7 +419,7 @@ def test_cli_writes_fig6_csv(tmp_path):
     d = trace.write_trace(tmp_path / "t", snap, recs)
     assert dynamic.main([str(d), "--out", str(tmp_path / "o"), "-q", "--fig6"]) == 0
     text = (tmp_path / "o" / "t.fig6.csv").read_text()
-    assert text.startswith("config,") and "+repacking" in text
+    assert text.startswith("bar,step,") and "+md_cache_opt" in text
 
 
 def test_cli_build_trace(tmp_path):
@@ -402,3 +429,71 @@ def test_cli_build_trace(tmp_path):
     out = tmp_path / "tr"
     assert dynamic.main(["--build-trace", str(a), str(b), "--out", str(out), "-q"]) == 0
     assert (out / "writebacks.bin").stat().st_size == 80
+
+
+# ---------------------------------------------------------------------------
+# Per-config bins and page sizes, metadata accesses, reads, ideal ratio (Fig. 6/7)
+# ---------------------------------------------------------------------------
+
+
+def test_each_config_bins_with_its_own_bins(tmp_path):
+    line = bytes([0xAB] * 2) + bytes(62)  # 119 bits = 15 B: bin 22 (0/22/44/64) vs 32 (0/8/32/64)
+    d = trace.write_trace(tmp_path / "t", bytes(4096), [trace.Writeback(1, 0, line)])
+    prior = DynamicConfig(bins=(0, 22, 44, 64))
+    t = trace.load_trace(d)
+    m_prior, m_cmp = dynamic.load_many(t, [prior, DynamicConfig()])
+    for m in (m_prior, m_cmp):
+        m.writeback(trace.Writeback(1, 0, line))
+    assert (m_prior.page(0).cur[0], m_cmp.page(0).cur[0]) == (22, 32)
+
+
+def test_each_config_uses_its_own_page_sizes():
+    four = DynamicConfig(page_sizes=(512, 1024, 2048, 4096))
+    sizes = [32] * 40 + [0] * 24  # 1280 B packed
+    assert DynamicModel(DynamicConfig()).add_page(0, sizes).size == 1536
+    assert DynamicModel(four).add_page(0, sizes).size == 2048
+
+
+def test_metadata_miss_costs_one_access():
+    m = _model(IR_ONLY, _eights(), _eights())
+    m.write(0, 40, 8)
+    m.write(0, 41, 8)  # hit
+    m.write(1, 40, 8)
+    s = m.stats
+    assert (s.md_accesses, s.extra_accesses, s.total_extra) == (2, 0, 2)
+    assert s.total_extra_pct == pytest.approx(100 * 2 / 3)
+
+
+def test_half_entries_keep_more_raw_pages_cached():
+    raw = [64] * 64
+    for half, misses in ((False, 8), (True, 4)):
+        cfg = replace(IR_ONLY, md_cache_entries=2, md_cache_ways=2, md_half_entries=half)
+        m = _model(cfg, raw, raw, raw, raw)
+        for _ in range(2):
+            for p in range(4):
+                m.write(p, 0, 64)
+        assert m.stats.md_accesses == misses
+
+
+def test_read_of_a_split_line_costs_an_extra_access():
+    # 0/22/44/64-style sizes: line 2 sits at 44..87, across the 64 B boundary.
+    m = _model(IR_ONLY, [22, 22, 44] + [0] * 61)
+    m.read(0, 2)
+    m.read(0, 0)
+    s = m.stats
+    assert (s.reads, s.split_accesses, s.md_accesses, s.accesses) == (2, 1, 1, 2)
+
+
+def test_ideal_ratio_is_a_fresh_repack_of_the_final_data():
+    m = _model(IR_ONLY, [32] * 64)  # 2048 B
+    for line in range(64):
+        m.write(0, line, 0)  # all lines now zero, page not repacked
+    s = m.finish()
+    assert (s.ratio_end, s.ratio_ideal) == (2.0, float("inf"))
+
+
+def test_replay_merges_reads_by_cycle(tmp_path):
+    d = trace.write_trace(tmp_path / "t", bytes(4096), [trace.Writeback(5, 0, bytes(64))])
+    trace.write_reads(d / "reads.bin", [trace.Read(1, 64), trace.Read(9, 128)])
+    s = dynamic.replay(d, DynamicConfig())
+    assert (s.writebacks, s.reads, s.accesses) == (1, 2, 3)

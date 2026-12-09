@@ -23,12 +23,21 @@ Writeback handling, in order (each optimisation is a DynamicConfig switch):
   4. Repacking: when a page's entry is evicted from the LRU metadata cache,
      recompress it if that frees at least one chunk (page underflow, global -1).
 
+Reads (optional reads.bin) look up the page's metadata and pay for split lines.
+Every metadata-cache miss costs one access (fetching the 64 B entry); with
+md_half_entries an uncompressed page's entry takes 32 B, so twice as many fit
+(§IV-B5). Fig. 6 (`fig6`) runs the paper's steps on two bars (8 fixed-chunk
+page sizes, 4 variable sizes); Fig. 7 compares the final compression ratio
+with and without repacking against an ideal fresh repack of the final data.
+
 Costs are counted in 64 B memory accesses on top of the writeback itself:
   - split access: an in-place write to a LinePack slot that crosses 64 B: +1
   - line move (naive): the bytes after the line are read and written: 2 x blocks
   - page move (recompress, repack, predictor -> raw): read the old bytes, write
     the new ones, each rounded up to whole 64 B blocks; a raw page writes 64.
   - inflating a line or expanding the room: 0 (the line write is the writeback).
+  - metadata-cache miss: +1 (md_accesses; counted apart from data movement).
+Percentages are per memory access of an uncompressed system (writebacks + reads).
 Choices where the paper is silent are documented in notes/compresso.md.
 """
 
@@ -36,9 +45,10 @@ from __future__ import annotations
 
 import argparse
 import csv
+import heapq
 import sys
 from collections import OrderedDict
-from collections.abc import Callable, Sequence
+from collections.abc import Callable, Iterator, Sequence
 from dataclasses import asdict, dataclass, field, replace
 from pathlib import Path
 
@@ -62,46 +72,93 @@ class DynamicConfig:
 
     max_inflated: int = 17  # inflation pointers in the 64 B metadata entry
 
+    # Line bins / page sizes for this model (None: the bpc / page config's own).
+    # Lets one replay compare 0/22/44/64 with 0/8/32/64, or 8 with 4 page sizes.
+    bins: tuple[int, ...] | None = None
+    page_sizes: tuple[int, ...] | None = None
+
+    # Metadata cache optimisation (§IV-B5): uncompressed pages cache only the
+    # first 32 B of their entry (control + MPFNs), so two fit in one way.
+    md_half_entries: bool = False
+
     # Metadata cache, only used as the repacking trigger and as the home of the
     # local predictor counters. Paper: 96 KB of 64 B entries, 8-way.
     md_cache_entries: int = 96 * 1024 // 64
     md_cache_ways: int = 8
 
 
-COMPRESSO_DYNAMIC = DynamicConfig()
+COMPRESSO_DYNAMIC = DynamicConfig(md_half_entries=True)
 NAIVE = DynamicConfig(inflation_room=False, predictor=False, expansion=False, repacking=False)
 
-# Fig. 6: switch the optimisations on one at a time.
-FIG6_STEPS = (
-    ("naive", NAIVE),
-    ("+inflation_room", replace(NAIVE, inflation_room=True)),
-    ("+predictor", replace(NAIVE, inflation_room=True, predictor=True)),
-    ("+expansion", replace(COMPRESSO_DYNAMIC, repacking=False)),
-    ("+repacking", COMPRESSO_DYNAMIC),
-)
+PRIOR_BINS = (0, 22, 44, 64)  # prior work's line sizes (§IV-B1)
+ALIGNED_BINS = (0, 8, 32, 64)  # Compresso's alignment-friendly sizes
+
+
+def fig6_steps(base: DynamicConfig = COMPRESSO_DYNAMIC) -> list[tuple[str, str, DynamicConfig]]:
+    """(bar, step, config) for Fig. 6, then the two Fig. 7 runs.
+
+    Fig. 6 baseline: a competitive LinePack system with an inflation room and
+    0/22/44/64 bins. The optimisations are added one at a time, on two bars:
+    Compresso's 8 fixed-size-chunk page sizes, and 4 variable sizes (no
+    expansion: it needs fixed chunks). Repacking isn't a Fig. 6 step; Fig. 7
+    shows the compression it wins back (final config with / without it).
+    `base` supplies the metadata cache size and ways.
+    """
+    b = replace(base, inflation_room=True, predictor=False, expansion=False, repacking=False,
+                md_half_entries=False, bins=PRIOR_BINS)  # fmt: skip
+    out = []
+    for bar, sizes in (("8 sizes", None), ("4 sizes", page.PAGE_SIZES_4)):
+        c = replace(b, page_sizes=sizes)
+        steps = [("baseline", c)]
+        c = replace(c, bins=ALIGNED_BINS)
+        steps.append(("+aligned_bins", c))
+        c = replace(c, predictor=True)
+        steps.append(("+predictor", c))
+        if sizes is None:
+            c = replace(c, expansion=True)
+            steps.append(("+expansion", c))
+        c = replace(c, md_half_entries=True)
+        steps.append(("+md_cache_opt", c))
+        out += [(bar, name, cfg) for name, cfg in steps]
+    final = out[4][2]  # 8 sizes, every Fig. 6 optimisation
+    out += [("Fig. 7", "no repacking", final), ("Fig. 7", "repacking", replace(final, repacking=True))]
+    return out
 
 
 class MetadataCache:
-    """Set-associative LRU cache of page numbers. access() returns the evicted page."""
+    """Set-associative LRU cache of metadata entries with a byte budget per set.
 
-    def __init__(self, entries: int = 1536, ways: int = 8):
+    A set holds `ways` x 64 B. An entry costs 64 B, or 32 B for an uncompressed
+    page with the half-entry optimisation, so a set can hold up to 2 x ways
+    entries. access() returns the pages evicted to make room (LRU first).
+    """
+
+    def __init__(self, entries: int = 1536, ways: int = 8, entry_bytes: int = ACCESS):
         if entries < 1 or ways < 1 or entries % ways:
             raise ValueError(f"metadata cache: {entries} entries must be a multiple of {ways} ways")
         self.n_sets, self.ways = entries // ways, ways
-        self.sets: list[OrderedDict[int, None]] = [OrderedDict() for _ in range(self.n_sets)]
+        self.set_bytes = ways * entry_bytes
+        self.sets: list[OrderedDict[int, int]] = [OrderedDict() for _ in range(self.n_sets)]
+        self.used = [0] * self.n_sets
         self.hits = self.misses = 0
 
-    def access(self, page_no: int) -> int | None:
-        s = self.sets[page_no % self.n_sets]
+    def access(self, page_no: int, cost: int = ACCESS) -> list[int]:
+        i = page_no % self.n_sets
+        s = self.sets[i]
         if page_no in s:
-            s.move_to_end(page_no)
             self.hits += 1
-            return None
-        self.misses += 1
-        s[page_no] = None
-        if len(s) > self.ways:
-            return s.popitem(last=False)[0]
-        return None
+            self.used[i] += cost - s[page_no]
+            s.move_to_end(page_no)
+        else:
+            self.misses += 1
+            self.used[i] += cost
+        s[page_no] = cost
+        evicted = []
+        while self.used[i] > self.set_bytes:
+            p, c = s.popitem(last=False)  # never page_no: it is the most recent
+            self.used[i] -= c
+            evicted.append(p)
+        return evicted
 
 
 @dataclass
@@ -138,6 +195,7 @@ class PageState:
 @dataclass
 class DynamicStats:
     writebacks: int = 0
+    reads: int = 0
     line_overflows: int = 0
     line_underflows: int = 0
     inflated_lines: int = 0  # lines put into an inflation room
@@ -156,25 +214,51 @@ class DynamicStats:
     md_hits: int = 0
     md_misses: int = 0
     md_evictions: int = 0
+    md_accesses: int = 0  # metadata-cache misses, 1 access each
     ratio_start: float = 0.0
     ratio_end: float = 0.0
+    ratio_ideal: float = 0.0  # every page freshly repacked from its final data (Fig. 7)
     ratio_series: list[tuple[int, int, float]] = field(default_factory=list)  # (wb, cycle, ratio)
 
     @property
+    def accesses(self) -> int:
+        """Memory accesses of an uncompressed system: the baseline for percentages."""
+        return self.writebacks + self.reads
+
+    @property
     def extra_accesses(self) -> int:
+        """Data movement: split lines, line moves, page moves."""
         return self.split_accesses + self.line_move_accesses + self.page_move_accesses
 
     @property
+    def total_extra(self) -> int:
+        """Data movement plus metadata-cache misses (what Fig. 6 plots)."""
+        return self.extra_accesses + self.md_accesses
+
+    @property
     def extra_pct(self) -> float:
-        """Extra accesses per 100 writebacks (the writebacks are the baseline accesses)."""
-        return 100 * self.extra_accesses / self.writebacks if self.writebacks else 0.0
+        return 100 * self.extra_accesses / self.accesses if self.accesses else 0.0
+
+    @property
+    def total_extra_pct(self) -> float:
+        return 100 * self.total_extra / self.accesses if self.accesses else 0.0
+
+    @property
+    def ratio_loss_pct(self) -> float:
+        """Compression given up against an ideal repack of the final data (Fig. 7)."""
+        return 100 * (1 - self.ratio_end / self.ratio_ideal) if self.ratio_ideal else 0.0
 
     def as_row(self) -> dict:
         row = {k: v for k, v in asdict(self).items() if k != "ratio_series"}
+        row["accesses"] = self.accesses
         row["extra_accesses"] = self.extra_accesses
+        row["total_extra"] = self.total_extra
         row["extra_pct"] = round(self.extra_pct, 3)
+        row["total_extra_pct"] = round(self.total_extra_pct, 3)
         row["ratio_start"] = round(self.ratio_start, 4)
         row["ratio_end"] = round(self.ratio_end, 4)
+        row["ratio_ideal"] = round(self.ratio_ideal, 4)
+        row["ratio_loss_pct"] = round(self.ratio_loss_pct, 3)
         return row
 
 
@@ -190,6 +274,10 @@ class DynamicModel:
         sample_every: int = 0,
         base: int = 0,
     ):
+        if cfg.page_sizes is not None:
+            page_cfg = replace(page_cfg, page_sizes=tuple(cfg.page_sizes))
+        if cfg.bins is not None:
+            bpc_cfg = replace(bpc_cfg, bins=tuple(cfg.bins))
         if page_cfg.packing != "linepack":
             raise ValueError("the dynamic model needs LinePack packing")
         if bpc_cfg.line_bytes != ACCESS:
@@ -203,6 +291,7 @@ class DynamicModel:
         self.global_counter = 0  # 3-bit global predictor counter
         self.stats = DynamicStats()
         self._static_pages = 0  # pages never written: only their size is kept
+        self._static_bytes = 0
         self._bytes = 0  # allocated bytes over all pages
 
     # ---- set-up ----------------------------------------------------------
@@ -231,6 +320,7 @@ class DynamicModel:
     def add_static(self, pages: int, page_bytes: int) -> None:
         """Account for pages that are never written (their allocated bytes only)."""
         self._static_pages += pages
+        self._static_bytes += page_bytes
         self._bytes += page_bytes
 
     def page(self, page_no: int) -> PageState:
@@ -240,6 +330,14 @@ class DynamicModel:
         n = len(self.pages) + self._static_pages
         return n * self.page_cfg.page_bytes / self._bytes if self._bytes else float("inf")
 
+    def ideal_ratio(self) -> float:
+        """Ratio if every page were freshly repacked from its current data."""
+        n = len(self.pages) + self._static_pages
+        ideal = self._static_bytes + sum(
+            page.round_page(sum(p.cur), self.page_cfg) for p in self.pages.values()
+        )
+        return n * self.page_cfg.page_bytes / ideal if ideal else float("inf")
+
     # ---- writes ----------------------------------------------------------
 
     def locate(self, addr: int) -> tuple[int, int]:
@@ -248,10 +346,22 @@ class DynamicModel:
             raise ValueError(f"writeback {addr:#x} below the snapshot base {self.base:#x}")
         return divmod((addr - self.base) // ACCESS, self.lines_per_page)
 
-    def binned(self, data: bytes) -> int:
-        """Binned size of a 64 B line under this model's compressor."""
-        _, bits = self.compress(data)
+    def binned(self, data: bytes, bits: int | None = None) -> int:
+        """Binned size of a 64 B line under this model's compressor and bins.
+
+        `bits` (the compressed size) can be passed in to compress once for many models.
+        """
+        if bits is None:
+            _, bits = self.compress(data)
         return bpc.binned_bytes(data, bits, self.bpc_cfg)
+
+    def read(self, page_no: int, line: int, cycle: int = 0) -> None:
+        """One LLC read miss: a metadata lookup, plus a second access for a split line."""
+        self.stats.reads += 1
+        self._touch(page_no)
+        p = self.pages.get(page_no)
+        if p is not None and p.compressed and line not in p.inflated and self._is_split(p, line):
+            self.stats.split_accesses += 1
 
     def writeback(self, wb: trace.Writeback) -> None:
         """Compress and bin the new data, then write() it."""
@@ -293,6 +403,7 @@ class DynamicModel:
             self._resolve_prediction(p)
         s = self.stats
         s.ratio_end = self.ratio()
+        s.ratio_ideal = self.ideal_ratio()
         s.md_hits, s.md_misses = self.cache.hits, self.cache.misses
         if self.sample_every and (not s.ratio_series or s.ratio_series[-1][0] != s.writebacks):
             cycle = s.ratio_series[-1][1] if s.ratio_series else 0
@@ -380,17 +491,20 @@ class DynamicModel:
             p.predicted = False
 
     def _touch(self, page_no: int) -> None:
-        evicted = self.cache.access(page_no)
-        if evicted is None:
-            return
-        self.stats.md_evictions += 1
-        p = self.pages.get(evicted)
-        if p is None:
-            return
-        p.local = 0  # the local counter lives in the evicted cache entry
-        self._resolve_prediction(p)
-        if self.cfg.repacking:
-            self._repack(p)
+        p = self.pages.get(page_no)
+        half = self.cfg.md_half_entries and p is not None and not p.compressed
+        misses = self.cache.misses
+        evicted = self.cache.access(page_no, ACCESS // 2 if half else ACCESS)
+        self.stats.md_accesses += self.cache.misses - misses
+        for e in evicted:
+            self.stats.md_evictions += 1
+            q = self.pages.get(e)
+            if q is None:
+                continue
+            q.local = 0  # the local counter lives in the evicted cache entry
+            self._resolve_prediction(q)
+            if self.cfg.repacking:
+                self._repack(q)
 
     def _repack(self, p: PageState) -> None:
         """Recompress if that frees at least one chunk (known from metadata, no reads)."""
@@ -430,8 +544,9 @@ def load_many(
 ) -> list[DynamicModel]:
     """One model per config, all loaded from the snapshot in one streaming pass.
 
-    Only pages that get a writeback keep full state; the others add their
-    static page size to the totals.
+    Each line is compressed once; every model bins it with its own bins and
+    packs pages with its own page sizes. Only pages that get a writeback (or
+    a read) keep full state; the others add their static page size to the totals.
     """
     compress = compress or (lambda line: bpc.compress_line(line, bpc_cfg))
     models = [
@@ -439,16 +554,17 @@ def load_many(
     ]
     n = page_cfg.page_bytes
     touched = {(wb.addr - t.base) // n for wb in trace.iter_writebacks(t.writebacks)}
+    if t.reads is not None:
+        touched |= {(r.addr - t.base) // n for r in trace.iter_reads(t.reads)}
     for offset, lines, _ in page.iter_pages(t.snapshot, ACCESS, n):
-        sizes = [b for _, b in page.size_lines(lines, compress, bpc_cfg)]
         zero = not any(map(any, lines))
-        if offset // n in touched:
-            for m in models:
+        bits = [0 if zero else compress(line)[1] for line in lines]
+        for m in models:
+            sizes = [m.binned(line, b) for line, b in zip(lines, bits)]
+            if offset // n in touched:
                 m.add_page(offset // n, sizes, zero)
-        else:
-            size = page.pack_page(sizes, page_cfg, ACCESS, zero).size
-            for m in models:
-                m.add_static(1, size)
+            else:
+                m.add_static(1, page.pack_page(sizes, m.page_cfg, ACCESS, zero).size)
     return models
 
 
@@ -456,18 +572,30 @@ def load(t: trace.Trace, cfg: DynamicConfig = COMPRESSO_DYNAMIC, **kw) -> Dynami
     return load_many(t, [cfg], **kw)[0]
 
 
+def _events(t: trace.Trace) -> Iterator[trace.Writeback | trace.Read]:
+    """Writebacks and reads in cycle order (reads first on a tie)."""
+    wbs = trace.iter_writebacks(t.writebacks)
+    if t.reads is None:
+        return wbs
+    return heapq.merge(trace.iter_reads(t.reads), wbs, key=lambda e: e.cycle)
+
+
 def replay_many(
     directory: str | Path, configs: Sequence[DynamicConfig], **kw
 ) -> list[DynamicStats]:
-    """Replay a trace directory once, feeding every writeback to one model per config."""
+    """Replay a trace directory once, feeding every access to one model per config."""
     t = trace.load_trace(directory)
     models = load_many(t, configs, **kw)
     m0 = models[0]
-    for wb in trace.iter_writebacks(t.writebacks):
-        page_no, line = m0.locate(wb.addr)
-        size = m0.binned(wb.data)  # compress once, feed every model
+    for ev in _events(t):
+        page_no, line = m0.locate(ev.addr)
+        if isinstance(ev, trace.Read):
+            for m in models:
+                m.read(page_no, line, ev.cycle)
+            continue
+        _, bits = m0.compress(ev.data)  # compress once, bin per model
         for m in models:
-            m.write(page_no, line, size, wb.cycle)
+            m.write(page_no, line, m.binned(ev.data, bits), ev.cycle)
     return [m.finish() for m in models]
 
 
@@ -476,16 +604,10 @@ def replay(directory: str | Path, cfg: DynamicConfig = COMPRESSO_DYNAMIC, **kw) 
 
 
 def fig6(directory: str | Path, base: DynamicConfig = COMPRESSO_DYNAMIC, **kw) -> list[dict]:
-    """Fig. 6-style table: one row per step, optimisations switched on one at a time.
-
-    `base` supplies the non-optimisation settings (metadata cache size, ...).
-    """
-    configs = [
-        replace(c, md_cache_entries=base.md_cache_entries, md_cache_ways=base.md_cache_ways)
-        for _, c in FIG6_STEPS
-    ]
-    stats = replay_many(directory, configs, **kw)
-    return [{"config": name, **s.as_row()} for (name, _), s in zip(FIG6_STEPS, stats)]
+    """Fig. 6 and Fig. 7 rows from one replay: one row per (bar, step), see fig6_steps."""
+    steps = fig6_steps(base)
+    stats = replay_many(directory, [c for _, _, c in steps], **kw)
+    return [{"bar": bar, "step": step, **s.as_row()} for (bar, step, _), s in zip(steps, stats)]
 
 
 # ---------------------------------------------------------------------------
@@ -503,8 +625,9 @@ def build_parser() -> argparse.ArgumentParser:
     p.add_argument("--build-trace", nargs="+", metavar="DUMP",
                    help="diff successive dumps into a trace directory (--out)")  # fmt: skip
     p.add_argument("--out", default="results/", help="output directory (default: results/)")
-    p.add_argument("--fig6", action="store_true", help="one row per optimisation step (Fig. 6)")
-    for name in ("inflation-room", "predictor", "expansion", "repacking"):
+    p.add_argument("--fig6", action="store_true",
+                   help="Fig. 6 steps on both bars plus the Fig. 7 repacking pair")  # fmt: skip
+    for name in ("inflation-room", "predictor", "expansion", "repacking", "md-cache-opt"):
         p.add_argument(f"--no-{name}", action="store_true", help=f"switch off {name}")
     p.add_argument("--md-cache-kb", type=_positive_int, default=96, help="metadata cache (96)")
     p.add_argument("--md-ways", type=_positive_int, default=8, help="metadata cache ways (8)")
@@ -551,6 +674,7 @@ def main(argv: list[str] | None = None) -> int:
         predictor=not args.no_predictor,
         expansion=not args.no_expansion,
         repacking=not args.no_repacking,
+        md_half_entries=not args.no_md_cache_opt,
         md_cache_entries=args.md_cache_kb * 1024 // 64,
         md_cache_ways=args.md_ways,
     )
@@ -577,9 +701,11 @@ def main(argv: list[str] | None = None) -> int:
         ]
         _write_csv(out / f"{name}.ratio.csv", series)
     if not args.quiet:
-        cols = ["config", "writebacks", "extra_pct", "split_accesses", "line_move_accesses",
-                "page_move_accesses", "line_overflows", "page_overflows", "inflated_lines",
-                "expansions", "raw_conversions", "repacks", "ratio_end"]  # fmt: skip
+        cols = ["bar", "step"] if args.fig6 else ["config"]
+        cols += ["accesses", "total_extra_pct", "split_accesses", "line_move_accesses",
+                 "page_move_accesses", "md_accesses", "line_overflows", "page_overflows",
+                 "inflated_lines", "expansions", "raw_conversions", "repacks", "ratio_end",
+                 "ratio_loss_pct"]  # fmt: skip
         widths = {c: max(len(c), *(len(str(r[c])) for r in rows)) for c in cols}
         print("  ".join(c.ljust(widths[c]) for c in cols))
         for r in rows:

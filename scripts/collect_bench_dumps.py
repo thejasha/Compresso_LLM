@@ -3,7 +3,10 @@
 Runs each benchmark as a child process, pauses it (SIGSTOP) at given times,
 and copies every *resident* page of its private writable mappings (heap,
 stack, anonymous mmaps, .data/.bss) into NAME.bin, with a NAME.json sidecar in
-the format of data/README.md. One region per mapping.
+the format of data/README.md. One region per mapping. NAME.pages lists the
+virtual address of every dumped 4 KB page (little-endian u64, in .bin order),
+so dumps of the same process taken at different times can be lined up by
+address to make writeback traces (#6, scripts/bench/build_dump_traces.py).
 
 Only resident pages are dumped (from /proc/PID/pagemap): reserved but never
 touched memory isn't stored by any real memory and would inflate the ratio
@@ -24,6 +27,7 @@ with scripts/bench/build.sh first.
 from __future__ import annotations
 
 import argparse
+import array
 import json
 import os
 import shlex
@@ -115,6 +119,7 @@ def signal_tree(pids: list[int], sig: int) -> None:
 def dump_process(pid: int, out_bin: Path, meta: dict) -> dict:
     """Copy the resident private writable pages of pid. Process must be stopped."""
     regions = []
+    page_addrs = array.array("Q")  # virtual address of each dumped page, in .bin order
     mapped = resident = unreadable = 0
     offset = 0
     with (
@@ -135,6 +140,7 @@ def dump_process(pid: int, out_bin: Path, meta: dict) -> dict:
                     unreadable += 1
                     continue
                 out.write(data)
+                page_addrs.append(addr)
                 length += PAGE
             resident += length // PAGE
             if length:
@@ -156,6 +162,9 @@ def dump_process(pid: int, out_bin: Path, meta: dict) -> dict:
         "regions": regions,
     }
     out_bin.with_suffix(".json").write_text(json.dumps(sidecar, indent=1) + "\n")
+    if sys.byteorder != "little":
+        page_addrs.byteswap()
+    out_bin.with_suffix(".pages").write_bytes(page_addrs.tobytes())
     return sidecar
 
 

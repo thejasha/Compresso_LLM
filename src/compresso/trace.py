@@ -7,6 +7,10 @@ A trace directory (format agreed in #5) holds:
                   u64 cycle, u64 phys_addr (64 B aligned), 64 B new data
   trace.json      simulator / workload info. Optional key `snapshot_base`
                   (default 0): the physical address of snapshot.bin's first byte.
+  reads.bin       optional: one 16 B record per LLC read miss to memory,
+                  little-endian u64 cycle, u64 phys_addr. Without it only
+                  writebacks are replayed (no read-side split accesses or
+                  metadata lookups; Fig. 6 needs it for its denominator).
 
 Until simulator traces exist, `build_trace_from_dumps` diffs successive LLM
 dumps into writebacks (changed lines, address order, cycle = dump index), and
@@ -40,6 +44,12 @@ class Writeback:
     data: bytes  # the new 64 B line
 
 
+@dataclass(frozen=True)
+class Read:
+    cycle: int
+    addr: int  # physical address, 64 B aligned
+
+
 @dataclass
 class Trace:
     """Paths and info of one trace directory."""
@@ -47,6 +57,7 @@ class Trace:
     snapshot: Path
     writebacks: Path
     info: dict = field(default_factory=dict)
+    reads: Path | None = None  # reads.bin, if the trace has one
 
     @property
     def base(self) -> int:
@@ -84,6 +95,33 @@ def write_writebacks(path: str | Path, records: Iterable[Writeback]) -> int:
     return n
 
 
+def iter_reads(path: str | Path, chunk_records: int = 1 << 16) -> Iterator[Read]:
+    """Yield every record of a reads.bin (u64 cycle, u64 phys_addr)."""
+    size = Path(path).stat().st_size
+    if size % RECORD.size:
+        raise ValueError(f"{path}: size {size} is not a multiple of {RECORD.size} B records")
+    if size == 0:
+        return
+    with open(path, "rb") as f, mmap.mmap(f.fileno(), 0, access=mmap.ACCESS_READ) as mm:
+        chunk = chunk_records * RECORD.size
+        for start in range(0, size, chunk):
+            buf = mm[start : min(start + chunk, size)]
+            for cycle, addr in RECORD.iter_unpack(buf):
+                yield Read(cycle, addr)
+
+
+def write_reads(path: str | Path, records: Iterable[Read]) -> int:
+    """Write read records (u64 cycle, u64 phys_addr); returns how many were written."""
+    n = 0
+    with open(path, "wb") as f:
+        for r in records:
+            if r.addr % LINE_BYTES:
+                raise ValueError(f"read address {r.addr:#x} is not 64 B aligned")
+            f.write(RECORD.pack(r.cycle, r.addr))
+            n += 1
+    return n
+
+
 def load_trace(directory: str | Path) -> Trace:
     d = Path(directory)
     snap, wbs = d / "snapshot.bin", d / "writebacks.bin"
@@ -92,7 +130,8 @@ def load_trace(directory: str | Path) -> Trace:
             raise FileNotFoundError(f"trace file missing: {p}")
     info_path = d / "trace.json"
     info = json.loads(info_path.read_text()) if info_path.is_file() else {}
-    return Trace(snap, wbs, info)
+    reads = d / "reads.bin"
+    return Trace(snap, wbs, info, reads if reads.is_file() else None)
 
 
 def write_trace(

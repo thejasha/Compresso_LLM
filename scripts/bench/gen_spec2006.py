@@ -26,7 +26,12 @@ SPEC = ROOT / "data/spec2006"
 OUT = ROOT / "scripts/bench/spec2006.json"
 DUMP_AT_S = [15, 45, 90]  # validation uses the middle dump (t1)
 # Short ref runs (measured: gcc 4.9 s, sphinx 2.8 s, perlbench 10 s): dumps spread over the run.
-DUMP_OVERRIDE = {"gcc": [1, 2.5, 4], "sphinx_livepretend": [0.7, 1.4, 2.2], "perlbench": [3, 5, 8]}
+DUMP_OVERRIDE = {
+    "gcc": [1, 2.5, 4], "sphinx_livepretend": [0.7, 1.4, 2.2], "perlbench": [3, 5, 8],
+    # exit before 45 s or 90 s (6 runs in parallel):
+    "gobmk": [5, 15, 30], "hmmer": [5, 15, 30],
+    "bzip2": [10, 25, 40], "povray": [10, 25, 40], "soplex": [10, 25, 40], "xalancbmk": [10, 25, 40],
+}  # fmt: skip
 PAPER_NAME = {"sphinx_livepretend": "sphinx3"}  # directory -> Fig. 2 label
 SKIP = {"pinpoints", "pinpoints_64", "dealII", "wrf"}  # not in Fig. 2 / not benchmarks
 

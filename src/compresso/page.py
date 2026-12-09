@@ -56,6 +56,10 @@ class PageConfig:
     # "linepack" (Compresso) or "lcp" (one target line size per page, Fig. 2).
     packing: str = "linepack"
 
+    # LCP only: the slot sizes a page may pick as its target. Line i sits at
+    # i * target, so 0 is not allowed. Default: Compresso's non-zero bins.
+    lcp_targets: tuple[int, ...] = (8, 32, 64)
+
     def __post_init__(self):
         if not self.page_sizes or list(self.page_sizes) != sorted(set(self.page_sizes)):
             raise ValueError(f"page_sizes must be ascending and unique: {self.page_sizes}")
@@ -63,6 +67,8 @@ class PageConfig:
             raise ValueError(f"page_sizes must be positive and end at {self.page_bytes}")
         if self.packing not in PACKINGS:
             raise ValueError(f"packing must be one of {PACKINGS}, got {self.packing!r}")
+        if not self.lcp_targets or min(self.lcp_targets) <= 0:
+            raise ValueError(f"lcp_targets must be positive sizes: {self.lcp_targets}")
 
     @property
     def chunk_bytes(self) -> int:  # smallest allocation, 512 B
@@ -114,18 +120,22 @@ def round_page(packed: int, cfg: PageConfig = COMPRESSO_PAGE) -> int:
     return next((p for p in cfg.page_sizes if p >= packed), cfg.page_bytes)
 
 
-def _lcp_layout(sizes: Sequence[int], line_bytes: int) -> tuple[int, list[int], list[int], int]:
+def _lcp_layout(
+    sizes: Sequence[int], line_bytes: int, targets: Sequence[int] = (8, 32, 64)
+) -> tuple[int, list[int], list[int], int]:
     """LCP: pick the target size that minimises the page; return (target, offsets, stored, exc).
 
-    Every line has a fixed slot of the target size (zero lines too: LCP has
-    no per-line zero size). Bigger lines are exceptions, stored raw after the
+    The target is one of `targets` (never 0). Every line has a fixed slot of
+    the target size (zero lines too: LCP has no per-line zero size). Bigger lines are exceptions, stored raw after the
     slots; their slot stays reserved, so the page needs n*target + exc*64 B.
     Ties go to the larger target (fewer exceptions). LCP's own limit on
     exceptions per page isn't modelled: too many simply makes the page raw.
     """
     n = len(sizes)
     best = None
-    for t in sorted({*sizes, line_bytes}, reverse=True):
+    # Line i sits at i * target, so the target must be non-zero: zero lines get a
+    # slot like any other line. Candidates are the configured targets (+ raw).
+    for t in sorted({t for t in targets if t <= line_bytes} | {line_bytes}, reverse=True):
         exc = sum(1 for s in sizes if s > t)
         packed = n * t + exc * line_bytes
         if best is None or packed < best[1]:
@@ -161,7 +171,7 @@ def pack_page(
 
     target, exc = None, 0
     if cfg.packing == "lcp":
-        target, offsets, stored, exc = _lcp_layout(sizes, line_bytes)
+        target, offsets, stored, exc = _lcp_layout(sizes, line_bytes, cfg.lcp_targets)
         packed = n * target + exc * line_bytes
     else:
         offsets, stored = linepack_offsets(sizes), list(sizes)

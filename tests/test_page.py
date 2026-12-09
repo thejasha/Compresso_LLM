@@ -121,13 +121,22 @@ def test_lcp_picks_the_target_that_minimises_the_page():
 
 
 def test_lcp_zero_lines_still_take_a_slot():
-    # LinePack: 32 x 32 B = 1024 B. LCP must give every line (zeros too) a 32 B slot,
-    # or pick target 0 and store 32 exceptions: min(64*32, 32*64) = 2048 B.
+    # LinePack: 32 x 32 B = 1024 B. LCP must give every line (zeros too) a 32 B slot:
+    # target 32 -> 64*32 = 2048 B; target 8 -> 512 + 32 exceptions*64 = 2560 B.
     sizes = [32, 0] * 32
     assert pack_page(sizes).packed_bytes == 1024
     p = pack_page(sizes, LCP)
     assert p.packed_bytes == 2048
     assert p.size == 2048
+
+
+def test_lcp_target_is_never_zero():
+    # Line i lives at i * target, so a 0 B target can't address anything. A mostly-zero
+    # page needs the smallest non-zero slot: target 8 -> 64*8 + 4*64 = 768 B -> 1 KB
+    # (a 0 B target would give 4*64 = 256 B -> 512 B, i.e. LinePack in disguise).
+    p = pack_page([0] * 60 + [64] * 4, LCP)
+    assert (p.lcp_target, p.exceptions, p.packed_bytes, p.size) == (8, 4, 768, 1024)
+    assert pack_page([0] * 60 + [64] * 4).size == 512  # LinePack
 
 
 def test_lcp_never_beats_linepack():

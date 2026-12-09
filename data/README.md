@@ -106,3 +106,15 @@ Page columns come from the static page model (`src/compresso/page.py`, #2):
 - A page counts toward the sidecar region its first byte is in (lines still go to the region they start in). Small tensors that never start a page get `pages = 0`.
 - A trailing partial page (dump size not a multiple of 4096, or `--limit-lines`) is padded with zero lines for the page model only, with a warning. Zero lines cost 0 B, but the page still counts as 4096 original bytes.
 - `--packing lcp` packs each page LCP-style (one target line size per page, lines that don't fit stored raw after the slots), for the Fig. 2 comparison. It works with any `--algo`.
+
+## Writeback traces (dynamic model, #6)
+
+A trace directory (`data/traces/NAME/`, format agreed in #5) holds `snapshot.bin` (memory at trace start, the dump format above), `writebacks.bin` (80 B records: little-endian `u64 cycle`, `u64 phys_addr` (64 B aligned), 64 B new data) and `trace.json` (info; optional `snapshot_base`, the physical address of the snapshot's first byte, default 0).
+
+```bash
+python -m compresso.dynamic --build-trace data/dumps/t0.bin data/dumps/t1.bin --out data/traces/NAME/  # diff successive dumps
+python -m compresso.dynamic data/traces/NAME/ --fig6          # extra accesses as each optimisation is switched on
+python -m compresso.dynamic data/traces/NAME/ --no-predictor --sample-every 1000
+```
+
+Outputs go to `--out` (default `results/`): `NAME.fig6.csv` (one row per step: `naive`, `+inflation_room`, `+predictor`, `+expansion`, `+repacking`), or `NAME.dynamic.csv` for one configuration, plus `NAME.ratio.csv` (`writeback, cycle, ratio`) with `--sample-every`. Columns: overflow / underflow / inflation / expansion / recompress / repack counts, `split_accesses`, `line_move_accesses`, `page_move_accesses`, `extra_accesses` and `extra_pct` (per 100 writebacks), predictor `tp/fp/fn`, metadata-cache hits / misses / evictions, and `ratio_start` / `ratio_end`. Definitions are in `src/compresso/dynamic.py` and `notes/compresso.md`.

@@ -218,11 +218,23 @@ Rough module split, building on `bpc.py`:
 - **LCP-packing** (Fig. 2): the target is the line size present in the page (or 64 B) that minimises `64 × target + exceptions × 64`; ties go to the larger target. Zero lines take a slot. Exceptions keep their slot and go raw after the slots. LCP's exception limit isn't modelled; a page that needs ≥ 4 KB is stored raw.
 - **Grouping.** A page counts toward the sidecar region it starts in, like lines do. A trailing partial page is padded with zero lines.
 
-Open questions (the paper doesn't say):
-- **We need writes, not only snapshots.** The predictor and overflow logic run on a stream of LLC writebacks. A single memory dump only gives the compression ratio. Do we take successive dumps and diff them, or record a writeback trace?
-- for now we should likely only care about the static effect, if we have time then we can try to do the writes.
-- What exactly is a "page underflow" for the global counter? Probably a page shrinking to a smaller size after repacking.
-- The order of the predictor check vs. the inflation room. We check the predictor first, since its purpose is to skip the slow path entirely.
-- Does a page made uncompressed by the predictor reset its local counter?
-- How "false positive / false negative" are measured: presumably against whether the page would later have overflowed.
-- The metadata cache replacement policy isn't stated. Start with LRU on the 96 KB / 8-way setup.
+Open questions (the paper doesn't say), with what the dynamic model (#6) does:
+- **We need writes, not only snapshots.** The predictor and overflow logic run on a stream of LLC writebacks. A single memory dump only gives the compression ratio. Do we take successive dumps and diff them, or record a writeback trace? **Both:** `trace.build_trace_from_dumps` diffs dumps (changed lines in address order, cycle = dump index, no LLC filtering) into the #5 format, so gem5 traces drop in later.
+- What exactly is a "page underflow" for the global counter? **A page shrinking to a smaller size** (overflow recompress or eviction repack): global −1.
+- The order of the predictor check vs. the inflation room. **Predictor first**, since its purpose is to skip the slow path entirely.
+- Does a page made uncompressed by the predictor reset its local counter? **No.** It is reset only when the page's metadata-cache entry is evicted (the counter lives there).
+- How "false positive / false negative" are measured. **TP/FP:** a page the predictor made raw is settled when its entry is evicted (or at the end of the trace): TP if a later write to it would have overflowed that line's room in the old layout, FP otherwise. **FN:** a page overflow (recompress into a bigger size) while the predictor is on.
+- The metadata cache replacement policy isn't stated. **LRU**, 96 KB / 8-way (1536 entries, set = page number mod 192). Only writebacks access it, since the traces have no reads.
+
+### Dynamic model: what we implemented (#6, `src/compresso/dynamic.py`, `trace.py`)
+
+The writeback order is the list above ("Writeback handling"); `dynamic.py`'s docstring has it in full. Each optimisation is a `DynamicConfig` switch, and `dynamic.fig6()` / `--fig6` replays one trace with them switched on one at a time (naive, +inflation room, +predictor, +expansion, +repacking). Further choices:
+- **Naive baseline** (inflation room off): the overflowing line grows in place and every byte after it is read and written; if the page no longer fits it is recompressed into the next size.
+- **Expansion counts as the page growing** for the global counter (+1), like a page overflow; it only avoids the data movement. Without this, expansion removes every page overflow and the predictor never fires. Expansion needs the inflation room on.
+- **Recompress when the 17 pointers are full** even if the page has room; it counts as a recompression, and as a page overflow only if the page grows.
+- **Inflated lines stay in the inflation room** when rewritten (64 B slot, never overflows). A smaller rewrite is an underflow; only repacking reclaims the space.
+- **Costs** (extra 64 B accesses beyond the writeback): a split in-place write +1; a naive line move 2 × blocks after the line; a recompress / repack / raw conversion reads the old bytes and writes the new ones in whole 64 B blocks (raw = 64 writes); inflating and expanding cost 0 (the line write is the writeback itself). "Extra %" is per writeback, since the traces have no reads.
+- **Repacking** happens only on eviction and only if `round_page(sum of current line sizes)` is smaller than the page (frees ≥ 1 chunk). A page made raw can repack back to compressed.
+- **Pages never written** keep only their static size (the snapshot isn't held in memory). A writeback outside the snapshot starts from a zero page.
+- **Ratio over time** = pages × 4 KB / allocated bytes (no metadata), sampled every `--sample-every` writebacks.
+- Sequential streams (a KV cache filling in address order) gain nothing from the inflation room alone, because nothing sits after the growing line; the predictor and expansion are what help there. Random rewrites (`trace.random_rewrites`) show every step of Fig. 6.

@@ -1,0 +1,69 @@
+# Compresso (MICRO'18) Fig. 6, p6: extra compression-related memory accesses as a fraction of an
+# uncompressed system's accesses, read from the PDF's vector drawing (28.01 pt per 1.0; +-0.005).
+# The figure layers full-height bars from 0, so each value is what is LEFT after the steps so far:
+# baseline (LinePack + inflation room, 0/22/44/64 bins) -> +aligned bins -> +predictor -> +expansion
+# (8 sizes only) -> +metadata cache opt (= final). '8 sizes' = fixed 512 B chunks (left bars),
+# '4 sizes' = variable chunks (right bars). Average 8 sizes = 0.63/0.36/0.26/0.19/0.15, as in the text.
+benchmark,bar,baseline,after_aligned_bins,after_predictor,after_expansion,final
+perlbench,8 sizes,0.532,0.173,0.153,0.137,0.113
+perlbench,4 sizes,0.497,0.138,0.138,,0.114
+bzip2,8 sizes,0.545,0.545,0.273,0.090,0.090
+bzip2,4 sizes,0.206,0.206,0.109,,0.109
+gcc,8 sizes,0.914,0.383,0.216,0.049,0.046
+gcc,4 sizes,1.456,0.925,0.777,,0.774
+bwaves,8 sizes,1.002,0.642,0.343,0.043,0.043
+bwaves,4 sizes,0.526,0.166,0.123,,0.123
+gamess,8 sizes,0.243,0.071,0.071,0.071,0.071
+gamess,4 sizes,0.243,0.071,0.071,,0.071
+mcf,8 sizes,0.224,0.224,0.218,0.212,0.194
+mcf,4 sizes,0.233,0.233,0.232,,0.215
+milc,8 sizes,0.596,0.549,0.307,0.070,0.059
+milc,4 sizes,0.240,0.193,0.150,,0.139
+zeusmp,8 sizes,0.203,0.031,0.021,0.016,0.016
+zeusmp,4 sizes,0.197,0.026,0.048,,0.048
+gromacs,8 sizes,0.315,0.128,0.077,0.078,0.078
+gromacs,4 sizes,0.261,0.073,0.049,,0.049
+cactusADM,8 sizes,0.186,0.061,0.036,0.011,0.009
+cactusADM,4 sizes,0.245,0.120,0.109,,0.107
+leslie3d,8 sizes,0.146,0.021,0.018,0.020,0.019
+leslie3d,4 sizes,0.153,0.028,0.027,,0.026
+namd,8 sizes,0.755,0.630,0.321,0.257,0.257
+namd,4 sizes,0.416,0.291,0.291,,0.290
+gobmk,8 sizes,0.953,0.594,0.392,0.195,0.103
+gobmk,4 sizes,1.204,0.844,0.723,,0.630
+soplex,8 sizes,0.543,0.075,0.060,0.056,0.051
+soplex,4 sizes,0.794,0.325,0.305,,0.300
+povray,8 sizes,0.264,0.092,0.092,0.092,0.092
+povray,4 sizes,0.264,0.092,0.092,,0.092
+calculix,8 sizes,0.261,0.152,0.082,0.056,0.056
+calculix,4 sizes,0.287,0.178,0.177,,0.177
+hmmer,8 sizes,0.255,0.130,0.114,0.101,0.101
+hmmer,4 sizes,0.227,0.102,0.101,,0.101
+sjeng,8 sizes,1.798,1.579,1.270,0.972,0.945
+sjeng,4 sizes,1.307,1.088,1.088,,1.061
+GemsFDTD,8 sizes,0.180,0.133,0.117,0.106,0.100
+GemsFDTD,4 sizes,0.156,0.109,0.108,,0.102
+libquantum,8 sizes,0.539,0.070,0.056,0.060,0.060
+libquantum,4 sizes,0.511,0.042,0.042,,0.042
+h264ref,8 sizes,0.744,0.494,0.264,0.074,0.073
+h264ref,4 sizes,0.465,0.215,0.202,,0.202
+tonto,8 sizes,0.178,0.053,0.046,0.039,0.039
+tonto,4 sizes,0.465,0.340,0.067,,0.067
+lbm,8 sizes,0.005,0.005,0.005,0.005,0.005
+lbm,4 sizes,0.005,0.005,0.005,,0.005
+omnetpp,8 sizes,1.523,0.929,0.894,0.858,0.535
+omnetpp,4 sizes,1.507,0.913,0.891,,0.567
+astar,8 sizes,1.627,1.236,0.699,0.339,0.291
+astar,4 sizes,0.761,0.371,0.406,,0.358
+sphinx3,8 sizes,0.418,0.075,0.068,0.064,0.062
+sphinx3,4 sizes,0.407,0.063,0.063,,0.060
+xalancbmk,8 sizes,0.559,0.122,0.117,0.113,0.109
+xalancbmk,4 sizes,0.555,0.117,0.116,,0.112
+Forestfire,8 sizes,1.206,0.690,0.646,0.609,0.493
+Forestfire,4 sizes,1.198,0.682,0.681,,0.565
+Pagerank,8 sizes,1.131,0.584,0.584,0.584,0.440
+Pagerank,4 sizes,1.131,0.584,0.584,,0.440
+Graph500,8 sizes,1.050,0.268,0.252,0.256,0.040
+Graph500,4 sizes,1.041,0.260,0.258,,0.042
+Average,8 sizes,0.630,0.358,0.260,0.188,0.153
+Average,4 sizes,0.565,0.293,0.268,,0.233

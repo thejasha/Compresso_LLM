@@ -1,0 +1,26 @@
+{
+ "_doc": "Benchmarks for scripts/collect_bench_dumps.py. cmd runs from the repo root. dump_at_s = seconds after start; runtimes measured on a 24-core desktop, adjust if a run exits early. 'paper' = the Compresso Fig. 2 bar it stands for.",
+ "benchmarks": [
+  {"name": "graph500", "paper": "Graph500", "dump_at_s": [4, 9, 14],
+   "cmd": ["data/bench-src/graph500/seq-csr/seq-csr", "-s", "20", "-e", "16"],
+   "note": "Graph500 2.1.4 seq-csr, Kronecker scale 20 edgefactor 16 (~15 s, 560 MiB)"},
+  {"name": "forestfire", "paper": "Forestfire", "dump_at_s": [10, 22, 33],
+   "cmd": ["data/bench-src/snap/examples/forestfire/forestfire", "-o:/dev/null", "-n:1000000"],
+   "note": "SNAP forest-fire generator, 1M nodes (~36 s, 230 MiB)"},
+  {"name": "pagerank", "paper": "Pagerank", "dump_at_s": [80, 100, 115],
+   "cmd": ["data/bench-src/snap/examples/centrality/centrality", "-i:data/bench-inputs/ff20000.txt", "-o:/dev/null"],
+   "note": "SNAP centrality (PageRank, betweenness, ...) on a 20k-node forest-fire graph (~120 s, 320 MiB)"},
+  {"name": "gcc", "paper": "gcc", "dump_at_s": [15, 35, 55],
+   "cmd": ["g++", "-std=c++98", "-O3", "-DNDEBUG", "-fopenmp", "-Idata/bench-src/snap/snap-core", "-Idata/bench-src/snap/glib-core", "-c", "data/bench-src/snap/snap-core/Snap.cpp", "-o", "/dev/null"],
+   "note": "stand-in for SPEC 403.gcc: g++ -O3 on SNAP's Snap.cpp; the dump is of cc1plus (~60 s, 1.1 GiB)"},
+  {"name": "x264", "paper": "h264ref", "dump_at_s": [6, 13, 20],
+   "cmd": ["x264", "--threads", "1", "--preset", "slower", "-o", "/dev/null", "data/bench-inputs/clip720.y4m"],
+   "note": "stand-in for SPEC 464.h264ref: x264 on a 10 s 720p synthetic clip (~24 s, 290 MiB)"},
+  {"name": "bzip2", "paper": "bzip2", "dump_at_s": [3, 7, 11],
+   "cmd": ["sh", "-c", "exec bzip2 -9 -c data/bench-inputs/ff1m_x4.txt > /dev/null"],
+   "note": "stand-in for SPEC 401.bzip2: bzip2 -9 on a 380 MB edge list (small footprint, ~8 MiB)"},
+  {"name": "perl", "paper": "perlbench", "dump_at_s": [1.5, 3, 4.3],
+   "cmd": ["perl", "-e", "my %h; open F, 'data/bench-inputs/ff_head.txt'; while(<F>){my($a,$b)=split; push @{$h{$a}}, $b; $h{\"$a:$b\"}=length($_)} my $n=0; for my $k (sort keys %h){$n++} print $n"],
+   "note": "stand-in for SPEC 400.perlbench: hash-heavy perl over 3M edges (~5 s, 980 MiB)"}
+ ]
+}

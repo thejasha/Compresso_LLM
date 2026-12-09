@@ -19,3 +19,12 @@ results/*
 .DS_Store
 .vscode/
 .idea/
+
+# SPEC CPU2006 is licensed (provided through the university): never commit
+# the suite, its binaries/inputs, or dumps made from it.
+spec2006/
+cpu2006/
+**/spec2006/**
+**/cpu2006/**
+*spec*2006*.tar*
+*cpu2006*.tar*

@@ -1,0 +1,35 @@
+# Compresso (MICRO'18) Fig. 2, p3: compression ratio per benchmark, read from the PDF's vector drawing
+# (bar top -> value; bar baseline = 0, 14.925 pt per unit from the 0/2/4 ticks; +-0.01). zeusmp is clipped at 4 in
+# the printed figure (label 7); the drawn bar is 7.2. Avg BPC LinePack is 2.01: Fig. 2 is before 512 B page rounding.
+benchmark,bpc_linepack,bpc_lcp,bdi_linepack,bdi_lcp
+perlbench,1.31,1.15,1.12,1.07
+bzip2,2.89,2.84,2.30,2.29
+gcc,2.12,1.71,1.24,1.21
+bwaves,1.30,1.12,1.06,1.04
+gamess,2.27,2.17,2.15,2.13
+mcf,1.00,1.00,1.00,1.00
+milc,1.00,1.00,1.00,1.00
+zeusmp,7.21,6.06,4.51,4.30
+gromacs,2.49,2.20,1.75,1.70
+cactusADM,2.02,1.90,1.81,1.72
+leslie3d,2.08,1.99,1.99,1.92
+namd,1.74,1.66,1.59,1.55
+gobmk,2.10,1.71,1.42,1.36
+soplex,2.04,1.70,1.33,1.28
+povray,2.19,1.92,1.70,1.65
+calculix,1.34,1.27,1.17,1.14
+hmmer,1.46,1.42,1.00,1.00
+sjeng,1.92,1.37,1.34,1.28
+GemsFDTD,1.07,1.06,1.08,1.07
+libquantum,2.19,1.88,1.16,1.16
+h264ref,3.09,2.49,1.94,1.87
+tonto,1.71,1.57,1.46,1.42
+lbm,1.00,1.00,1.00,1.00
+omnetpp,1.74,1.32,1.06,1.06
+astar,2.32,1.83,1.20,1.19
+sphinx3,1.70,1.50,1.50,1.41
+xalancbmk,1.14,1.07,1.00,1.00
+Forestfire,2.46,1.74,1.18,1.09
+Pagerank,1.74,1.34,1.07,1.05
+Graph500,2.19,1.77,1.19,1.13
+Average,2.02,1.77,1.51,1.48

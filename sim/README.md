@@ -10,11 +10,17 @@ Progress for reports: [`notes/hardware.md`](../notes/hardware.md).
 bash sim/setup.sh          # clone/build gem5 once
 bash sim/run-hello.sh      # sanity check
 bash sim/apply-writeback-hook.sh   # add DRAM write recorder into local gem5
-bash sim/run-writebacks.sh # write-heavy program -> data/traces/write_array/
-python3 sim/read_writebacks.py data/traces/write_array/writebacks.bin
+bash sim/run-writebacks.sh # write_array -> data/traces/write_array/
+
+# Issue #17: rewrite-heavy trace for the dynamic model (same-line rewrites)
+WORKLOAD=rewrite_hot TRACE_NAME=rewrite_hot bash sim/run-writebacks.sh
+# If gem5 is already hooked/built: SKIP_REBUILD=1 WORKLOAD=rewrite_hot bash sim/run-writebacks.sh
+
+python3 sim/read_writebacks.py data/traces/rewrite_hot/writebacks.bin
+python3 sim/stub_replay.py data/traces/rewrite_hot/writebacks.bin
 ```
 
-`run-writebacks.sh` applies the hook, rebuilds gem5 if needed, runs `write_array`, and writes:
+`run-writebacks.sh` applies the hook, rebuilds gem5 if needed, runs the chosen workload, and writes:
 
 - `snapshot.bin` — memory when the first DRAM write happens
 - `writebacks.bin` — 80 B records: tick, 64 B-aligned phys addr, 64 B data

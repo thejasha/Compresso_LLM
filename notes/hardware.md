@@ -4,7 +4,7 @@ Progress log for the gem5 / writeback side of Compresso_LLM.
 Use this for the progress report and final report. Keep `notes/local.md` for private notes; this file is committed.
 
 **Owner:** Jack (simulator / hardware)  
-**Branch:** `sim/gem5-hello`  
+**Branch:** `main` (latest: `sim/rewrite-hot` for #17)  
 **Deadline:** December 15, 2026
 
 ## What this track contributes
@@ -67,8 +67,8 @@ LLM dumps stay with the LLM / capacity track. Full llama.cpp inside gem5 is usua
 ### After progress report (GitHub)
 
 - [x] [#5](https://github.com/thejasha/Compresso_LLM/issues/5) First-cut writeback tooling — **closed / done**
-- [ ] [#17](https://github.com/thejasha/Compresso_LLM/issues/17) Rewrite-heavy gem5 writeback trace for dynamic model *(do next)*
-- [ ] [#18](https://github.com/thejasha/Compresso_LLM/issues/18) Longer / Table-III-closer capture on CAE
+- [x] [#17](https://github.com/thejasha/Compresso_LLM/issues/17) Rewrite-heavy gem5 writeback trace — `rewrite_hot`: 11688 records, **9479** same-line rewrites (`data/traces/rewrite_hot/`)
+- [ ] [#18](https://github.com/thejasha/Compresso_LLM/issues/18) Longer / Table-III-closer capture on CAE *(do next)*
 - [ ] [#19](https://github.com/thejasha/Compresso_LLM/issues/19) Handoff: dynamic traffic numbers from gem5 traces
 - [ ] LLM-related recording if feasible; depth 3/4 only if Dec 15 still has slack
 
@@ -123,3 +123,5 @@ bash sim/run-hello.sh
 | 2026-11-22 | First real trace: `data/traces/write_array/` with 152 writebacks + 32 MiB snapshot |
 | 2026-11-23 | Table III comparison note; stub replay on write_array trace |
 | 2026-12-09 | Filed hardware follow-ups #17–#19; progress comment on #5 |
+| 2026-12-09 | Merged `sim/gem5-hello` to main (PR #20); started `sim/rewrite-hot` for #17 |
+| 2026-12-09 | #17 done: `rewrite_hot` trace — 11688 writebacks, 9479 same-line rewrites; stub replay → `results/stub_replay_rewrite_hot.md` |

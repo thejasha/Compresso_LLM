@@ -34,4 +34,5 @@ sim/runs/
 
 # Compiled SE workloads (sources stay tracked)
 sim/workloads/write_array
+sim/workloads/rewrite_hot
 sim/workloads/*.o

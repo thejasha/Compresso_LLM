@@ -8,7 +8,7 @@ from dataclasses import replace
 
 import pytest
 
-from compresso import bpc, cli, dump
+from compresso import bpc, cli, dump, fpxor
 
 LINE = 64
 
@@ -143,6 +143,31 @@ def test_line_bytes_128(synthetic, tmp_path):
     assert int(row["compressed_bits"]) == _direct(synthetic.read_bytes(), cfg)[0]
 
 
+def test_fpxor_end_to_end(synthetic, tmp_path):
+    assert cli.main([str(synthetic), "--out", str(tmp_path), "-q", "--algo", "fpxor"]) == 0
+    rows = _read_summary(tmp_path / "synth.fpxor.summary.csv")
+    data = synthetic.read_bytes()
+    bits = binned = 0
+    for i in range(0, len(data), LINE):
+        line = data[i : i + LINE]
+        _, b = fpxor.compress_line(line)
+        bits += b
+        binned += bpc.binned_bytes(line, b, bpc.COMPRESSO)
+    all_ = rows[("all", "all")]
+    assert int(all_["lines"]) == 30
+    assert int(all_["compressed_bits"]) == bits
+    assert int(all_["binned_bytes"]) == binned
+    assert (all_["algo"], all_["word_bits"], all_["try_no_transform"]) == ("fpxor", "", "")
+    assert int(rows[("tag", "zeros")]["compressed_bits"]) == 8 * (1 + 16 + 31)
+
+
+def test_fpxor_line_bytes_128(synthetic, tmp_path):
+    args = ["--algo", "fpxor", "--line-bytes", "128", "--bins", "0,16,64,128"]
+    assert cli.main([str(synthetic), "--out", str(tmp_path), "-q", *args]) == 0
+    row = _read_summary(tmp_path / "synth.fpxor.summary.csv")[("all", "all")]
+    assert int(row["lines"]) == 15
+
+
 def test_limit_lines(synthetic, tmp_path):
     assert cli.main([str(synthetic), "--out", str(tmp_path), "-q", "--limit-lines", "5"]) == 0
     assert int(_read_summary(tmp_path / "synth.bpc.summary.csv")[("all", "all")]["lines"]) == 5
@@ -157,7 +182,7 @@ def test_trailing_partial_line_ignored(tmp_path, capsys):
 
 
 @pytest.mark.parametrize("size", [0, LINE - 1])
-@pytest.mark.parametrize("algo", ["bpc", "stub"])
+@pytest.mark.parametrize("algo", ["bpc", "fpxor", "stub"])
 def test_no_complete_lines_returns_2(tmp_path, size, algo):
     p = tmp_path / "short.bin"
     p.write_bytes(bytes(size))

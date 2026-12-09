@@ -24,10 +24,10 @@ from contextlib import ExitStack
 from dataclasses import dataclass, field, replace
 from pathlib import Path
 
-from compresso import bdi, bpc, stub
+from compresso import bdi, bpc, fpxor, stub
 from compresso.dump import UNTAGGED, Sidecar, iter_lines, load_sidecar, sidecar_path, tail_bytes
 
-ALGOS = {"bpc": bpc, "bdi": bdi, "stub": stub}
+ALGOS = {"bpc": bpc, "bdi": bdi, "fpxor": fpxor, "stub": stub}
 
 SUMMARY_FIELDS = [
     "dump", "algo", "line_bytes", "word_bits", "try_no_transform", "bins",
@@ -145,6 +145,9 @@ def build_config(args: argparse.Namespace) -> bpc.BPCConfig:
 def make_compressor(algo: str, cfg: bpc.BPCConfig) -> Callable[[bytes], tuple[bytes, int]]:
     if algo == "bpc":
         return lambda line: bpc.compress_line(line, cfg)
+    if algo == "fpxor":
+        xcfg = replace(fpxor.CONFIG, line_bytes=cfg.line_bytes)
+        return lambda line: fpxor.compress_line(line, xcfg)
     return ALGOS[algo].compress_line
 
 

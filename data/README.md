@@ -94,5 +94,15 @@ Summary columns:
 | `binned_bytes` | Sum after rounding each line up to a size bin (`0/8/32/64` by default) |
 | `ratio_unbinned`, `ratio_binned` | `orig_bytes` divided by the above |
 | `bin_hist` | `bin:count` pairs, e.g. `0:120;8:40;32:7;64:3` |
+| `packing`, `page_sizes` | Page model settings: `linepack` or `lcp` (`--packing`), 8 or 4 page sizes (`--page-sizes`) |
+| `pages`, `zero_pages`, `uncompressed_pages` | 4 KB pages (64 lines) in the group; all-zero pages (0 B, zero flag); pages stored raw at 4 KB (compressed flag cleared) |
+| `page_bytes` | Sum of allocated page sizes: packed lines rounded up to 512 B / 1 KB / ... / 4 KB (or 512 B / 1 / 2 / 4 KB) |
+| `metadata_bytes` | `pages × 64` (one metadata entry per page) |
+| `page_ratio`, `page_ratio_meta` | `pages × 4096` divided by `page_bytes`, without / with `metadata_bytes`. The paper's headline number (1.85×). Blank for a group no page starts in |
+| `split_lines`, `split_access_pct` | Lines crossing a 64 B boundary under LinePack, and their share of the group's page lines (paper: 3.2% with `0/8/32/64`) |
+| `page_hist` | `page_size:count` pairs, e.g. `0:3;512:10;4096:2` |
 
-Page-level ratios (512 B page packing plus metadata) come from the page model, #2.
+Page columns come from the static page model (`src/compresso/page.py`, #2):
+- A page counts toward the sidecar region its first byte is in (lines still go to the region they start in). Small tensors that never start a page get `pages = 0`.
+- A trailing partial page (dump size not a multiple of 4096, or `--limit-lines`) is padded with zero lines for the page model only, with a warning. Zero lines cost 0 B, but the page still counts as 4096 original bytes.
+- `--packing lcp` packs each page LCP-style (one target line size per page, lines that don't fit stored raw after the slots), for the Fig. 2 comparison. It works with any `--algo`.

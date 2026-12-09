@@ -8,7 +8,7 @@ from dataclasses import replace
 
 import pytest
 
-from compresso import bpc, cli, dump
+from compresso import bpc, cli, dump, page
 
 LINE = 64
 
@@ -167,6 +167,99 @@ def test_no_complete_lines_returns_2(tmp_path, size, algo):
 
 
 # ---------------------------------------------------------------------------
+# Page model columns (#2)
+# ---------------------------------------------------------------------------
+
+
+def _ramp_page(start: int) -> bytes:
+    """64 lines of ascending 16-bit words: every line lands in the 8 B bin -> 512 B page."""
+    return b"".join(struct.pack("<H", (start + i) & 0xFFFF) for i in range(2048))
+
+
+@pytest.fixture
+def paged(tmp_path):
+    """3 whole pages: zero (kv), ramp (weight), random (weight), with a sidecar."""
+    parts = [
+        ("kv.cache", bytes(4096), "fp16", "kv"),
+        ("ramp.weight", _ramp_page(0), "fp16", "weight"),
+        ("noise.weight", os.urandom(4096), "int8", "weight"),
+    ]
+    regions = [
+        {"offset": 4096 * i, "length": 4096, "tag": t, "dtype": d, "kind": k}
+        for i, (t, _, d, k) in enumerate(parts)
+    ]
+    path = tmp_path / "paged.bin"
+    path.write_bytes(b"".join(blob for _, blob, _, _ in parts))
+    (tmp_path / "paged.json").write_text(json.dumps({"regions": regions}))
+    return path
+
+
+def test_page_columns(paged, tmp_path):
+    assert cli.main([str(paged), "--out", str(tmp_path), "-q"]) == 0
+    rows = _read_summary(tmp_path / "paged.bpc.summary.csv")
+    a = rows[("all", "all")]
+    assert (a["packing"], a["page_sizes"]) == ("linepack", "8")
+    assert (int(a["pages"]), int(a["zero_pages"]), int(a["uncompressed_pages"])) == (3, 1, 1)
+    assert int(a["page_bytes"]) == 512 + 4096
+    assert int(a["metadata_bytes"]) == 3 * 64
+    assert float(a["page_ratio"]) == pytest.approx(3 * 4096 / 4608, rel=1e-3)
+    assert float(a["page_ratio_meta"]) == pytest.approx(3 * 4096 / 4800, rel=1e-3)
+    assert a["page_hist"] == "0:1;512:1;4096:1"
+    assert int(a["split_lines"]) == 0 and float(a["split_access_pct"]) == 0.0
+
+    # Split per kind / tag / dtype: each page goes to the region it starts in.
+    assert int(rows[("kind", "kv")]["zero_pages"]) == 1
+    assert rows[("kind", "kv")]["page_bytes"] == "0"
+    w = rows[("kind", "weight")]
+    assert (int(w["pages"]), int(w["page_bytes"])) == (2, 4608)
+    assert rows[("tag", "ramp.weight")]["page_hist"] == "512:1"
+    assert rows[("dtype", "int8")]["page_hist"] == "4096:1"
+
+
+def test_page_columns_match_page_model(synthetic, tmp_path):
+    """30 lines = one page, padded with zero lines; totals match page.pack_dump."""
+    assert cli.main([str(synthetic), "--out", str(tmp_path), "-q", "--no-sidecar"]) == 0
+    a = _read_summary(tmp_path / "synth.bpc.summary.csv")[("all", "all")]
+    packs = [p for _, p in page.pack_dump(synthetic, bpc.compress_line)]
+    assert int(a["pages"]) == len(packs) == 1
+    assert int(a["page_bytes"]) == packs[0].size
+    assert int(a["split_lines"]) == packs[0].split_lines
+
+
+def test_page_flags(paged, tmp_path):
+    args = ["--page-sizes", "4", "--packing", "lcp", "--no-sidecar"]
+    assert cli.main([str(paged), "--out", str(tmp_path), "-q", *args]) == 0
+    a = _read_summary(tmp_path / "paged.bpc.summary.csv")[("all", "all")]
+    assert (a["packing"], a["page_sizes"]) == ("lcp", "4")
+    assert a["page_hist"] == "0:1;512:1;4096:1"  # target 8: 64 x 8 B slots = 512 B
+
+
+def test_lcp_flag_is_never_smaller(synthetic, tmp_path):
+    out = tmp_path / "o"
+    assert cli.main([str(synthetic), "--out", str(out), "-q"]) == 0
+    lp = _read_summary(out / "synth.bpc.summary.csv")
+    assert cli.main([str(synthetic), "--out", str(out), "-q", "--packing", "lcp"]) == 0
+    lcp = _read_summary(out / "synth.bpc.summary.csv")
+    assert int(lcp[("all", "all")]["page_bytes"]) >= int(lp[("all", "all")]["page_bytes"])
+
+
+def test_partial_page_warns_and_printed_table_has_page_ratio(synthetic, tmp_path, capsys):
+    assert cli.main([str(synthetic), "--out", str(tmp_path), "--no-sidecar"]) == 0
+    out, err = capsys.readouterr()
+    assert "padded with 34 zero lines" in err
+    assert "page_ratio" in out and "split_access_pct" in out and "page_hist" in out
+
+
+def test_page_only_groups_without_pages_have_blank_ratios(synthetic, tmp_path):
+    # Only the first region ("zeros", offset 0) starts the single page.
+    assert cli.main([str(synthetic), "--out", str(tmp_path), "-q"]) == 0
+    rows = _read_summary(tmp_path / "synth.bpc.summary.csv")
+    assert int(rows[("tag", "zeros")]["pages"]) == 1
+    assert int(rows[("tag", "noise.weight")]["pages"]) == 0
+    assert rows[("tag", "noise.weight")]["page_ratio"] == ""
+
+
+# ---------------------------------------------------------------------------
 # Errors
 # ---------------------------------------------------------------------------
 
@@ -178,6 +271,7 @@ def test_no_complete_lines_returns_2(tmp_path, size, algo):
         ["--bins", "0,8,32"],  # largest bin != line size
         ["--algo", "bdi"],  # not implemented yet (#9)
         ["--sidecar", "nope.json"],
+        ["--line-bytes", "96", "--bins", "0,96"],  # doesn't divide a 4 KB page
     ],
 )
 def test_bad_input_returns_2(synthetic, tmp_path, args):

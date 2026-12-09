@@ -208,6 +208,16 @@ Rough module split, building on `bpc.py`:
 - **Predictor.** The local counters live in a metadata cache (96 KB, 8-way in the paper), plus one global counter. Eviction also triggers repacking.
 - **Counters to report:** extra accesses split by source (split lines, overflow handling, metadata misses), line/page overflows, predictor TP/FP/FN, compression ratio over time.
 
+### Static page model: what we implemented (#2, `src/compresso/page.py`)
+
+`pack_page(sizes)` takes the 64 binned line sizes of one page, so any line compressor works. `PageConfig` holds the choices; `PageStats` sums pages into ratios. The CLI adds page columns to the summary (`data/README.md`). Choices where the paper is silent:
+- **Uncompressed page.** A page whose packed bytes round up to 4 KB anyway is stored raw: compressed flag cleared, every line 64 B and aligned, no split accesses.
+- **Zero page.** All lines zero → 0 B and the zero flag; the 64 B metadata is still counted in the "with metadata" ratio.
+- **Split access.** A line touching more 64 B blocks than its size needs (for ≤ 64 B lines: crossing a 64 B boundary). 0 B lines never split. Reported as a share of all lines in the counted pages.
+- **4 page sizes** = 512 B / 1 KB / 2 KB / 4 KB (the variable-sized-chunk comparison in §II-D).
+- **LCP-packing** (Fig. 2): the target is the line size present in the page (or 64 B) that minimises `64 × target + exceptions × 64`; ties go to the larger target. Zero lines take a slot. Exceptions keep their slot and go raw after the slots. LCP's exception limit isn't modelled; a page that needs ≥ 4 KB is stored raw.
+- **Grouping.** A page counts toward the sidecar region it starts in, like lines do. A trailing partial page is padded with zero lines.
+
 Open questions (the paper doesn't say):
 - **We need writes, not only snapshots.** The predictor and overflow logic run on a stream of LLC writebacks. A single memory dump only gives the compression ratio. Do we take successive dumps and diff them, or record a writeback trace?
 - for now we should likely only care about the static effect, if we have time then we can try to do the writes.

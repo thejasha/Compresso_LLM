@@ -258,6 +258,7 @@ def report(
       f"{gmean(col('page_ratio_lcp')):.2f} | 1.62 |\n")  # fmt: skip
 
     lcp_loss = mean([res[n]["page_ratio_lcp"] / res[n]["page_ratio"] for n in names])
+    lcp_loss_line = mean(col("lcp_line_ratio")) / mean(col("line_ratio"))  # Fig. 2 level
     rows = [
         ("Uncompressed baseline", "1.0x (sanity)", f"{base:.4f}x", "exact" if base == 1.0 else "**WRONG**"),
         ("Compresso page ratio, 8 page sizes (avg)", "1.85x", (f"{mean(col('page_ratio')):.2f}x arith., "
@@ -268,7 +269,8 @@ def report(
         ("8 line sizes (0,8,16,24,32,40,48,64)", "1.82x (vs 1.59x for 4)",
          f"{mean(col('page_ratio_bins8')):.2f}x", pct(mean(col('page_ratio_bins8')), mean(col('page_ratio'))) +
          " vs 4 line sizes (paper +14%)"),
-        ("LCP-packing vs LinePack (BPC)", "-13%", pct(lcp_loss, 1.0), "page level, mean per benchmark"),
+        ("LCP-packing vs LinePack (BPC)", "-13% (Fig. 2 bars: -12.4%)", pct(lcp_loss_line, 1.0),
+         f"Fig. 2 level (avg line ratios); after 512 B page rounding {pct(lcp_loss, 1.0)}"),
         ("Bins 0/22/44/64 vs 0/8/32/64: compression", "+0.25% for 0/22/44/64",
          pct(mean(col('page_ratio_bins22')), mean(col('page_ratio'))), ""),
         ("Split-access lines, 0/8/32/64", "3.2%", (f"{mean(col('split_pct_bins4')):.1f}% "

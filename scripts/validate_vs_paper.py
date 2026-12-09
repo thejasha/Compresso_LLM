@@ -333,6 +333,10 @@ def report(
         ("Uncompressed baseline", "1.0x (sanity)", f"{base:.4f}x", "exact" if base == 1.0 else "**WRONG**"),
         ("Compresso page ratio, 8 page sizes (avg)", "1.85x", (f"{mean(col('page_ratio')):.2f}x arith., "
          f"{gmean(col('page_ratio')):.2f}x geomean"), ""),
+        ("**Effective memory capacity increase**", "+85% (§I: \"increases the effective memory capacity by 85%\")",
+         (f"+{100 * (mean(col('page_ratio')) - 1):.0f}% "
+         f"(+{100 * (mean(col('page_ratio_md')) - 1):.0f}% counting metadata)"),
+         "capacity gain = page ratio - 1: memory holds ratio x as much data"),
         ("... with 64 B metadata per page", "(1.6% overhead)", f"{mean(col('page_ratio_md')):.2f}x", ""),
         ("4 page sizes (512 B/1 K/2 K/4 K)", "1.59x", f"{mean(col('page_ratio_4sizes')):.2f}x",
          pct(mean(col('page_ratio_4sizes')), mean(col('page_ratio'))) + " vs 8 sizes (paper -14%)"),

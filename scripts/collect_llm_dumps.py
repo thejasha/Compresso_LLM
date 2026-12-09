@@ -6,6 +6,8 @@ import torch
 import transformers
 from transformers import AutoModelForCausalLM, AutoTokenizer
 
+#Run using this command: .venv/Scripts/python.exe scripts/collect_llm_dumps.py --name qwen1.5b_bf16
+
 # Map PyTorch dtypes to the exact strings required by the Compresso spec
 DTYPE_MAP = {
     torch.float32: "fp32",
@@ -150,17 +152,27 @@ def main():
 
     # --- 4. COLLECT KV CACHE ---
     print("Dumping KV cache...")
-    past_kv = outputs.past_key_values
+    # Newer transformers renamed past_key_values -> cache on the generate output
+    past_kv = getattr(outputs, "cache", None)
+    if past_kv is None:
+        past_kv = getattr(outputs, "past_key_values", None)
+
     if past_kv is not None:
-        # Handle both legacy tuple-of-tuples and newer transformers DynamicCache objects
-        if hasattr(past_kv, "key_cache") and hasattr(past_kv, "value_cache"):
-            kv_pairs = zip(past_kv.key_cache, past_kv.value_cache)
+        if hasattr(past_kv, "layers"):
+            # Newest transformers: Cache object holding per-layer objects with .keys / .values
+            kv_pairs = [(layer.keys, layer.values) for layer in past_kv.layers]
+        elif hasattr(past_kv, "key_cache") and hasattr(past_kv, "value_cache"):
+            # Older DynamicCache
+            kv_pairs = list(zip(past_kv.key_cache, past_kv.value_cache))
         else:
-            kv_pairs = past_kv
+            # Legacy tuple-of-tuples; take only the first two entries per layer
+            kv_pairs = [(entry[0], entry[1]) for entry in past_kv]
 
         for layer_idx, (k_tensor, v_tensor) in enumerate(kv_pairs):
             collector.add_tensor(k_tensor, tag=f"layers.{layer_idx}.attn.k_cache", kind="kv")
             collector.add_tensor(v_tensor, tag=f"layers.{layer_idx}.attn.v_cache", kind="kv")
+    else:
+        print("Warning: no KV cache found on generate output; skipping.")
 
     total_bytes = collector.finalize()
 

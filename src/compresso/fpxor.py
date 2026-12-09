@@ -1,39 +1,19 @@
-"""XOR-with-previous-value compression for float lines (issue #12).
+"""XOR-with-previous-value compression (issue #12).
 
-Source papers:
-  - Gorilla (Pelkonen et al., VLDB'15) XORs each 64-bit double with the one before it.
-    A zero XOR is one '0' bit. Otherwise it stores the XOR's meaningful bits (between
-    the leading and trailing zeros), reusing the previous leading/trailing zero window
-    when the new bits fit inside it, else writing a new 5-bit leading-zero count and
-    6-bit length.
-  - FPC (Burtscher & Ratanaworabhan, DCC'07 / IEEE TC'09) predicts each double with two
-    hash-table predictors (FCM and DFCM), XORs it with the closer prediction and stores
-    a leading-zero-byte count plus the remaining bytes.
+Gorilla XORs each double with the previous one and stores the bits between the
+leading and trailing zeros, reusing the previous zero window when they fit. FPC
+predicts with FCM/DFCM hash tables instead. Changes for independent 64 B lines:
+  - Gorilla's coding with the previous value as the only predictor. FPC's tables need
+    thousands of values to train, and sharing them across lines breaks random access.
+  - Field widths scale with the word: 4 + 4 bits for 16-bit words (Gorilla: 5 + 6).
+    Length is stored minus one so a full-width XOR fits.
+  - The window resets every line. Raw fallback behind a 1-bit mode flag.
 
-OUR CHOICE for 64 B lines:
-  - Gorilla's bit-level coding, with the previous value as the only predictor. FPC's
-    FCM/DFCM tables learn across thousands of values; a line has 32, and keeping the
-    tables between lines would break random access to a line.
-  - 16-bit words by default (bf16/fp16). The leading-zero and length fields shrink to
-    log2(word_bits) bits each (4 + 4 for 16-bit words, Gorilla's 5 + 6 for 64-bit).
-    Lengths are stored minus one, so a full-width XOR still fits.
-  - The window state starts empty in every line, so the first non-zero XOR always
-    writes a new window.
-  - A 1-bit mode flag in front; the line is stored raw if coding doesn't help, so a
-    line never costs more than raw + 1 bit.
-
-Compared with BPC: BPC subtracts neighbours and then XORs bit-planes, so it finds
-bits that are equal across the whole line. This XORs value pairs and only removes
-leading and trailing zeros of each pair, so a sign flip or a carry into the exponent
-between two neighbours costs a full-width XOR.
-
-Stream layout (MSB-first, see bitstream.py):
-  mode[1]                          1 = raw line follows
-  first[W]
-  per later value:  0                              same as previous
-                    1 0 bits[W - lz - tz]          fits the previous window
-                    1 1 lz[F] (len-1)[F] bits[len] new window
-  with W = word_bits and F = log2(W).
+Layout: mode[1] first[W], then per value
+  0                               same as previous
+  10 bits[W - lz - tz]            inside the previous window
+  11 lz[F] (len-1)[F] bits[len]   new window
+with W = word_bits, F = log2(W).
 """
 
 from dataclasses import dataclass
@@ -44,8 +24,6 @@ from compresso.bitstream import BitReader, BitWriter
 
 @dataclass(frozen=True)
 class FPXorConfig:
-    # Width of each value. 16 for bf16/fp16 (the LLM dumps), 32 for fp32, 64 for the
-    # doubles Gorilla and FPC were designed for.
     word_bits: int = 16
     line_bytes: int = 64
     byteorder: str = "little"
@@ -74,7 +52,7 @@ def _words(line: bytes, cfg: FPXorConfig) -> list[int]:
 def _encode(w: BitWriter, words: list[int], cfg: FPXorConfig) -> None:
     W, F = cfg.word_bits, cfg.field_bits
     w.write(words[0], W)
-    window = None  # (leading zeros, trailing zeros) of the last new window
+    window = None
     for prev, v in pairwise(words):
         x = prev ^ v
         if x == 0:
@@ -116,7 +94,6 @@ def _decode(r: BitReader, n_words: int, cfg: FPXorConfig) -> list[int]:
 
 
 def compress_line(line: bytes, cfg: FPXorConfig = CONFIG) -> tuple[bytes, int]:
-    """Compress one line. Returns (payload, size_bits)."""
     if len(line) != cfg.line_bytes:
         raise ValueError(f"expected {cfg.line_bytes} bytes, got {len(line)}")
     w = BitWriter()
@@ -130,7 +107,6 @@ def compress_line(line: bytes, cfg: FPXorConfig = CONFIG) -> tuple[bytes, int]:
 
 
 def decompress_line(payload: bytes, size_bits: int, cfg: FPXorConfig = CONFIG) -> bytes:
-    """Inverse of compress_line (must use the same cfg). Returns the original line."""
     r = BitReader(payload, size_bits)
     if r.read(1):
         line = r.read(cfg.line_bytes * 8).to_bytes(cfg.line_bytes, "big")

@@ -42,7 +42,6 @@ def test_repeated_value():
 
 
 def test_new_window_then_reuse():
-    # XORs 0x0001, 0x0001, 0x0001...: one new window (lz 15, len 1), then reuses.
     vals = [0x3C00 | (i & 1) for i in range(N)]
     new = 2 + 4 + 4 + 1
     reuse = 2 + 1
@@ -50,13 +49,13 @@ def test_new_window_then_reuse():
 
 
 def test_xor_outside_window_opens_new_one():
-    vals = [0x3C00, 0x3C01, 0x3C00, 0x3D00]  # XORs 0x0001, 0x0001, 0x0100
+    vals = [0x3C00, 0x3C01, 0x3C00, 0x3D00]
     line = pack16(vals + [0x3D00] * (N - 4))
     assert roundtrip(line) == 1 + 16 + 11 + 3 + (2 + 8 + 1) + (N - 4)
 
 
 def test_full_width_xor_fits():
-    vals = [0x0000] + [0xFFFF] * (N - 1)  # lz 0, len 16 is stored as 15
+    vals = [0x0000] + [0xFFFF] * (N - 1)
     assert roundtrip(pack16(vals)) == 1 + 16 + (2 + 8 + 16) + (N - 2)
 
 
@@ -81,7 +80,6 @@ def test_word_sizes(word_bits):
 def test_doubles_like_gorilla():
     cfg = replace(fpxor.CONFIG, word_bits=64)
     line = struct.pack("<8d", *([12.0] * 3 + [24.0] * 5))
-    # 12.0 ^ 24.0 = one set bit in the exponent: lz 11, len 1
     assert roundtrip(line, cfg) == 1 + 64 + 2 + (2 + 6 + 6 + 1) + 4
 
 
@@ -93,7 +91,6 @@ def test_roundtrip_random(line):
 
 @st.composite
 def float_line(draw):
-    """bf16 lines: narrow exponent band, random mantissas, some zeros/repeats."""
     centre = draw(st.integers(1, 250))
     spread = draw(st.integers(0, 5))
     mbits = draw(st.integers(0, 7))

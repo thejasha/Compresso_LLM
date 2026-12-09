@@ -8,7 +8,7 @@ from dataclasses import replace
 
 import pytest
 
-from compresso import bpc, cli, dump
+from compresso import bpc, cli, dump, exphuff
 
 LINE = 64
 
@@ -143,6 +143,48 @@ def test_line_bytes_128(synthetic, tmp_path):
     assert int(row["compressed_bits"]) == _direct(synthetic.read_bytes(), cfg)[0]
 
 
+def test_exphuff_end_to_end(synthetic, tmp_path):
+    args = ["--algo", "exphuff", "--no-sidecar"]
+    assert cli.main([str(synthetic), "--out", str(tmp_path), "-q", *args]) == 0
+    rows = _read_summary(tmp_path / "synth.exphuff.summary.csv")
+    data = synthetic.read_bytes()
+    bits = binned = 0
+    for i in range(0, len(data), LINE):
+        line = data[i : i + LINE]
+        _, b = exphuff.compress_line(line)
+        bits += b
+        binned += bpc.binned_bytes(line, b, bpc.COMPRESSO)
+    all_ = rows[("all", "all")]
+    assert int(all_["lines"]) == 30
+    assert int(all_["compressed_bits"]) == bits
+    assert int(all_["binned_bytes"]) == binned
+    assert (all_["algo"], all_["word_bits"], all_["try_no_transform"]) == ("exphuff", "", "")
+
+
+def test_exphuff_uses_table_of_each_region(synthetic, tmp_path):
+    assert cli.main([str(synthetic), "--out", str(tmp_path), "-q", "--algo", "exphuff"]) == 0
+    rows = _read_summary(tmp_path / "synth.exphuff.summary.csv")
+    data = synthetic.read_bytes()
+    regions = [("zeros", 0, 8, "fp16", "kv"), ("ramp.weight", 8, 16, "fp16", "weight")]
+    for tag, start, end, dtype, kind in regions:
+        hcfg = exphuff.config_for(dtype, kind)
+        bits = sum(
+            exphuff.compress_line(data[i : i + LINE], hcfg)[1]
+            for i in range(start * LINE, end * LINE, LINE)
+        )
+        assert int(rows[("tag", tag)]["compressed_bits"]) == bits
+    tail = data[28 * LINE :]
+    bits = sum(exphuff.compress_line(tail[i : i + LINE])[1] for i in range(0, len(tail), LINE))
+    assert int(rows[("tag", "untagged")]["compressed_bits"]) == bits
+
+
+def test_exphuff_line_bytes_128(synthetic, tmp_path):
+    args = ["--algo", "exphuff", "--line-bytes", "128", "--bins", "0,16,64,128"]
+    assert cli.main([str(synthetic), "--out", str(tmp_path), "-q", *args]) == 0
+    row = _read_summary(tmp_path / "synth.exphuff.summary.csv")[("all", "all")]
+    assert int(row["lines"]) == 15
+
+
 def test_limit_lines(synthetic, tmp_path):
     assert cli.main([str(synthetic), "--out", str(tmp_path), "-q", "--limit-lines", "5"]) == 0
     assert int(_read_summary(tmp_path / "synth.bpc.summary.csv")[("all", "all")]["lines"]) == 5
@@ -157,7 +199,7 @@ def test_trailing_partial_line_ignored(tmp_path, capsys):
 
 
 @pytest.mark.parametrize("size", [0, LINE - 1])
-@pytest.mark.parametrize("algo", ["bpc", "stub"])
+@pytest.mark.parametrize("algo", ["bpc", "exphuff", "stub"])
 def test_no_complete_lines_returns_2(tmp_path, size, algo):
     p = tmp_path / "short.bin"
     p.write_bytes(bytes(size))

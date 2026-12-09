@@ -24,10 +24,18 @@ from contextlib import ExitStack
 from dataclasses import dataclass, field, replace
 from pathlib import Path
 
-from compresso import bdi, bpc, stub
-from compresso.dump import UNTAGGED, Sidecar, iter_lines, load_sidecar, sidecar_path, tail_bytes
+from compresso import bdi, bpc, exphuff, stub
+from compresso.dump import (
+    UNTAGGED,
+    Region,
+    Sidecar,
+    iter_lines,
+    load_sidecar,
+    sidecar_path,
+    tail_bytes,
+)
 
-ALGOS = {"bpc": bpc, "bdi": bdi, "stub": stub}
+ALGOS = {"bpc": bpc, "bdi": bdi, "exphuff": exphuff, "stub": stub}
 
 SUMMARY_FIELDS = [
     "dump", "algo", "line_bytes", "word_bits", "try_no_transform", "bins",
@@ -145,7 +153,33 @@ def build_config(args: argparse.Namespace) -> bpc.BPCConfig:
 def make_compressor(algo: str, cfg: bpc.BPCConfig) -> Callable[[bytes], tuple[bytes, int]]:
     if algo == "bpc":
         return lambda line: bpc.compress_line(line, cfg)
+    if algo == "exphuff":
+        hcfg = replace(exphuff.CONFIG, line_bytes=cfg.line_bytes)
+        return lambda line: exphuff.compress_line(line, hcfg)
     return ALGOS[algo].compress_line
+
+
+def make_region_compressor(
+    algo: str, cfg: bpc.BPCConfig
+) -> Callable[[Region | None], Callable[[bytes], tuple[bytes, int]]] | None:
+    """Compressor that depends on the sidecar region a line is in, or None if it doesn't.
+
+    exphuff needs this: its exponent tables are per dtype and kind, and a table trained
+    on weights escapes most KV and activation exponents.
+    """
+    if algo != "exphuff":
+        return None
+    cache = {}
+
+    def pick(region: Region | None) -> Callable[[bytes], tuple[bytes, int]]:
+        dtype = region.dtype if region and region.dtype in exphuff.FORMATS else "bf16"
+        kind = region.kind if region else "all"
+        if (dtype, kind) not in cache:
+            hcfg = replace(exphuff.config_for(dtype, kind), line_bytes=cfg.line_bytes)
+            cache[dtype, kind] = lambda line: exphuff.compress_line(line, hcfg)
+        return cache[dtype, kind]
+
+    return pick
 
 
 def run(
@@ -156,8 +190,12 @@ def run(
     per_line_writer=None,
     limit_lines: int | None = None,
     chunk_lines: int = 1 << 16,
+    compress_in: Callable[[Region | None], Callable[[bytes], tuple[bytes, int]]] | None = None,
 ) -> dict[tuple[str, str], GroupStats]:
-    """Compress every line; return stats keyed by (group_by, group)."""
+    """Compress every line; return stats keyed by (group_by, group).
+
+    With a sidecar, compress_in (if given) picks the compressor for each line's region.
+    """
     stats: dict[tuple[str, str], GroupStats] = {}
 
     def get(key: tuple[str, str]) -> GroupStats:
@@ -167,7 +205,12 @@ def run(
 
     total = get(("all", "all"))
     for offset, line in iter_lines(dump, cfg.line_bytes, chunk_lines, limit_lines):
-        _, size_bits = compress(line)
+        # line belongs to the region it starts in
+        region = sidecar.region_at(offset) if sidecar is not None else None
+        if compress_in is not None and sidecar is not None:
+            _, size_bits = compress_in(region)(line)
+        else:
+            _, size_bits = compress(line)
         is_zero = not any(line)
         unbinned = min(-(-size_bits // 8), cfg.line_bytes)
         binned = bpc.binned_bytes(line, size_bits, cfg)
@@ -175,7 +218,6 @@ def run(
 
         tag = UNTAGGED
         if sidecar is not None:
-            region = sidecar.region_at(offset)  # line belongs to the region it starts in
             tag = region.tag if region else UNTAGGED
             dtype = region.dtype if region else UNTAGGED
             kind = region.kind if region else UNTAGGED
@@ -274,7 +316,16 @@ def main(argv: list[str] | None = None) -> int:
             if args.per_line:
                 writer = csv.writer(stack.enter_context(open(lines_path, "w", newline="")))
                 writer.writerow(("offset", "size_bits", "binned_bytes", "tag"))
-            stats = run(dump, compress, cfg, sidecar, writer, args.limit_lines, args.chunk_lines)
+            stats = run(
+                dump,
+                compress,
+                cfg,
+                sidecar,
+                writer,
+                args.limit_lines,
+                args.chunk_lines,
+                make_region_compressor(args.algo, cfg),
+            )
     except NotImplementedError:
         lines_path.unlink(missing_ok=True)
         return fail(f"--algo {args.algo} is not implemented yet")

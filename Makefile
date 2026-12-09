@@ -15,7 +15,7 @@ help:
 	@echo "make test-fast  run tests, stop at first failure"
 	@echo "make lint       ruff check"
 	@echo "make format     ruff format"
-	@echo "make run        compress DUMP=<file.bin> with ALGO=<bpc|bdi|stub>, extra flags in ARGS=\"...\""
+	@echo "make run        compress DUMP=<file.bin> with ALGO=<bpc|bdi|exphuff|stub>, extra flags in ARGS=\"...\""
 	@echo "make validate   compare against paper-style results"
 	@echo "make bench      time the compressor on DUMP"
 	@echo "make clean      remove caches and results"

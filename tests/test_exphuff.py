@@ -35,22 +35,16 @@ def is_prefix_free(codes) -> bool:
     return all(not b.startswith(a) for a, b in pairwise(words))
 
 
-# ---------------------------------------------------------------------------
-# Table construction
-# ---------------------------------------------------------------------------
-
-
 def test_lengths_follow_counts():
     t = exphuff.HuffTable.build({120: 8, 121: 4, 122: 2, 123: 1}, 8, n_symbols=4)
     lengths = {s: n for s, (_, n) in t.codes.items()}
-    # escape gets a count of 1 when nothing is escaped
     assert lengths == {120: 1, 121: 2, 122: 3, 123: 4, exphuff.ESC: 4}
     assert is_prefix_free(t.codes)
 
 
 def test_canonical_codes():
     t = exphuff.HuffTable.build({1: 4, 2: 2, 3: 1}, 8, n_symbols=3)
-    # lengths 1, 2, 3, 3 -> canonical 0, 10, 110, 111 (ESC = -1 sorts first at a tie)
+    # ESC (-1) sorts first among equal lengths
     assert t.codes == {1: (0b0, 1), 2: (0b10, 2), exphuff.ESC: (0b110, 3), 3: (0b111, 3)}
 
 
@@ -66,7 +60,7 @@ def test_rare_exponents_go_to_escape():
 
 
 def test_max_len_is_enforced():
-    counts = {e: 2**e for e in range(30)}  # unlimited Huffman would go 30 deep
+    counts = {e: 2**e for e in range(30)}
     t = exphuff.HuffTable.build(counts, 8, n_symbols=30, max_len=8)
     assert max(n for _, n in t.codes.values()) <= 8
     assert is_prefix_free(t.codes)
@@ -89,11 +83,6 @@ def test_shipped_tables(dtype, kind):
     assert len(cfg.table.codes) <= 32
     assert max(n for _, n in cfg.table.codes.values()) <= 12
     assert is_prefix_free(cfg.table.codes)
-
-
-# ---------------------------------------------------------------------------
-# Lines
-# ---------------------------------------------------------------------------
 
 
 def test_line_size_matches_code_lengths():
@@ -140,7 +129,6 @@ def test_roundtrip_random(line):
 
 @st.composite
 def float_line(draw):
-    """bf16 lines: narrow exponent band (sometimes far from the trained one), zeros, repeats."""
     centre = draw(st.integers(1, 250))
     spread = draw(st.integers(0, 5))
     vals = []

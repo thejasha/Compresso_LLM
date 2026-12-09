@@ -162,11 +162,7 @@ def make_compressor(algo: str, cfg: bpc.BPCConfig) -> Callable[[bytes], tuple[by
 def make_region_compressor(
     algo: str, cfg: bpc.BPCConfig
 ) -> Callable[[Region | None], Callable[[bytes], tuple[bytes, int]]] | None:
-    """Compressor that depends on the sidecar region a line is in, or None if it doesn't.
-
-    exphuff needs this: its exponent tables are per dtype and kind, and a table trained
-    on weights escapes most KV and activation exponents.
-    """
+    # exphuff tables are per dtype and kind: the weight table escapes most KV exponents.
     if algo != "exphuff":
         return None
     cache = {}
@@ -192,10 +188,7 @@ def run(
     chunk_lines: int = 1 << 16,
     compress_in: Callable[[Region | None], Callable[[bytes], tuple[bytes, int]]] | None = None,
 ) -> dict[tuple[str, str], GroupStats]:
-    """Compress every line; return stats keyed by (group_by, group).
-
-    With a sidecar, compress_in (if given) picks the compressor for each line's region.
-    """
+    """Compress every line; return stats keyed by (group_by, group)."""
     stats: dict[tuple[str, str], GroupStats] = {}
 
     def get(key: tuple[str, str]) -> GroupStats:

@@ -18,6 +18,16 @@ WORKLOAD=rewrite_hot TRACE_NAME=rewrite_hot bash sim/run-writebacks.sh
 
 python3 sim/read_writebacks.py data/traces/rewrite_hot/writebacks.bin
 python3 sim/stub_replay.py data/traces/rewrite_hot/writebacks.bin
+
+# Handoff for the dynamic model team (committed bins + README):
+#   data/traces/dynamic/
+#   rewrite_hot, soplex, perlbench, omnetpp — see that README for format.
+
+# Issue #18: SPEC2006 writebacks (UW course binaries; unpack next to repo as ../spec2006)
+# Times a MAX_INSTS window (default 10M). PinPoint start offsets are much later (~17e9 for mcf);
+# use this first to measure wall time before picking a longer window / adding fast-forward.
+SKIP_REBUILD=1 bash sim/run-spec-writebacks.sh
+# SKIP_REBUILD=1 MAX_INSTS=10000000 BENCH=mcf bash sim/run-spec-writebacks.sh
 ```
 
 `run-writebacks.sh` applies the hook, rebuilds gem5 if needed, runs the chosen workload, and writes:

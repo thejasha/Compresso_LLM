@@ -4,7 +4,7 @@ Progress log for the gem5 / writeback side of Compresso_LLM.
 Use this for the progress report and final report. Keep `notes/local.md` for private notes; this file is committed.
 
 **Owner:** Jack (simulator / hardware)  
-**Branch:** `main` (latest: `sim/rewrite-hot` for #17)  
+**Branch:** `sim/table3-cae` (SPEC writeback traces in gem5; no zsim)  
 **Deadline:** December 15, 2026
 
 ## What this track contributes
@@ -68,13 +68,16 @@ LLM dumps stay with the LLM / capacity track. Full llama.cpp inside gem5 is usua
 
 - [x] [#5](https://github.com/thejasha/Compresso_LLM/issues/5) First-cut writeback tooling — **closed / done**
 - [x] [#17](https://github.com/thejasha/Compresso_LLM/issues/17) Rewrite-heavy gem5 writeback trace — `rewrite_hot`: 11688 records, **9479** same-line rewrites (`data/traces/rewrite_hot/`)
-- [ ] [#18](https://github.com/thejasha/Compresso_LLM/issues/18) Longer / Table-III-closer capture on CAE *(do next)*
-- [ ] [#19](https://github.com/thejasha/Compresso_LLM/issues/19) Handoff: dynamic traffic numbers from gem5 traces
+- [ ] [#18](https://github.com/thejasha/Compresso_LLM/issues/18) **SPEC writeback traces in gem5** via PinPoint-style instruction windows — `sim/run-spec-writebacks.sh`. **Not zsim.** *(in progress)*
 - [ ] LLM-related recording if feasible; depth 3/4 only if Dec 15 still has slack
+
+**Status (2026-12-09):** Static OK. Group testing dynamic on `rewrite_hot`. SPEC binaries unpacked at `../spec2006` (not in git). Path: time a **10M-instr** `mcf` capture first, then choose window length; later fast-forward to course PinPoints (`spec_pin_points_10M.txt`, earliest mcf ~17e9 instr).
 
 ## Trace format (agreed with the group)
 
-Directory: `data/traces/NAME/`
+Working captures: `data/traces/NAME/` (bins stay local).
+
+The set to replay is `data/traces/dynamic/`: `rewrite_hot` (has `snapshot.bin`), `soplex_ff0_n100000000`, `perlbench_ff0_n100000000`, and `omnetpp_ff0_n100000000` (SPEC windows have no snapshot; memory starts at zero). See `data/traces/dynamic/README.md`. Smoke runs stay out of that folder.
 
 | File | Contents |
 |---|---|
@@ -125,3 +128,12 @@ bash sim/run-hello.sh
 | 2026-12-09 | Filed hardware follow-ups #17–#19; progress comment on #5 |
 | 2026-12-09 | Merged `sim/gem5-hello` to main (PR #20); started `sim/rewrite-hot` for #17 |
 | 2026-12-09 | #17 done: `rewrite_hot` trace — 11688 writebacks, 9479 same-line rewrites; stub replay → `results/stub_replay_rewrite_hot.md` |
+| 2026-12-09 | Plan lock: static OK; group uses `rewrite_hot` for dynamic; paper compare via SPEC traces in gem5 (skip zsim). Branch `sim/table3-cae`. |
+| 2026-12-09 | Added `sim/run-spec-writebacks.sh` + config flags (`--maxinsts`, `--mem-size`, `--cwd`); start with 10M-instr timing run on mcf. |
+| 2026-12-09 | mcf 10M-instr timing capture: **143 s** wall, 29127 writebacks, 0 same-line rewrites (cold start / early phase). Trace `data/traces/mcf_10000000/`. |
+| 2026-12-09 | PinPoint path: atomic silent FF then capture (switchCpus timing failed; atomic+caches works). FF rate ~1.25e6 inst/s → earliest mcf PinPoint ~17.36e9 ≈ **~4 h** FF + 10M capture. |
+| 2026-12-09 | Plan: capture every PinPoint with start+len ≲ 1.1e9 (~15 min atomic) now (`sim/short_pinpoints.json`, 23 jobs). Longer points (`sim/long_pinpoints.json`) later on CAE in parallel. |
+| 2026-12-09 | Curated traces (no wrf; one long window/bench): GemsFDTD/soplex/omnetpp/perlbench 100M @0, calculix 100M@100M, gcc 10M@1.09B — `sim/curated_pinpoints.json`. |
+| 2026-12-09 | Curated batch **6/6 OK** (~73 min). Best dynamic: soplex (229k wb / 197k rewrites), perlbench (278k / 187k); omnetpp/calculix/gcc usable; GemsFDTD weak for overflows. |
+| 2026-12-09 | Closed #19 (not planned). It handed dynamic replay to the group. That work stays on the compresso track (#6); hardware issues stay on gem5 traces. |
+| 2026-12-09 | Dynamic handoff folder: `data/traces/dynamic/` with `rewrite_hot`, `soplex_ff0_n100000000`, `perlbench_ff0_n100000000`, `omnetpp_ff0_n100000000`. Smoke runs stay local. |

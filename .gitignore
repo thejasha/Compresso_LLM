@@ -14,11 +14,16 @@ data/*
 data/traces/**
 !data/traces/**/
 !data/traces/**/trace.json
+# Hand the dynamic model one folder. Scratch captures stay ignored.
+!data/traces/dynamic/
+!data/traces/dynamic/**
 results/*
 !results/.gitkeep
 !results/*.md
 *.bin
 *.gguf
+!data/traces/dynamic/**/snapshot.bin
+!data/traces/dynamic/**/writebacks.bin
 
 # OS / editor
 .DS_Store

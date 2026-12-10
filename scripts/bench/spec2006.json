@@ -59,9 +59,9 @@
     "exec ./bzip2_base.x86_64_sse input/input.source 280"
    ],
    "dump_at_s": [
-    15,
-    45,
-    90
+    10,
+    25,
+    40
    ],
    "note": "SPEC CPU2006 bzip2: ./bzip2_base.x86_64_sse input/input.source 280"
   },
@@ -139,9 +139,9 @@
     "exec ./gobmk_base.x86_64_sse --quiet --mode gtp < input/score2.tst"
    ],
    "dump_at_s": [
+    5,
     15,
-    45,
-    90
+    30
    ],
    "note": "SPEC CPU2006 gobmk: ./gobmk_base.x86_64_sse --quiet --mode gtp < input/score2.tst"
   },
@@ -187,9 +187,9 @@
     "exec ./hmmer_base.x86_64_sse input/nph3.hmm input/swiss41"
    ],
    "dump_at_s": [
+    5,
     15,
-    45,
-    90
+    30
    ],
    "note": "SPEC CPU2006 hmmer: ./hmmer_base.x86_64_sse input/nph3.hmm input/swiss41"
   },
@@ -331,9 +331,9 @@
     "exec ./povray_base.x86_64_sse SPEC-benchmark-ref.ini"
    ],
    "dump_at_s": [
-    15,
-    45,
-    90
+    10,
+    25,
+    40
    ],
    "note": "SPEC CPU2006 povray: ./povray_base.x86_64_sse SPEC-benchmark-ref.ini"
   },
@@ -363,9 +363,9 @@
     "exec ./soplex_base.x86_64_sse -s1 -e -m45000 pds-50.mps"
    ],
    "dump_at_s": [
-    15,
-    45,
-    90
+    10,
+    25,
+    40
    ],
    "note": "SPEC CPU2006 soplex: ./soplex_base.x86_64_sse -s1 -e -m45000 pds-50.mps"
   },
@@ -411,9 +411,9 @@
     "exec ./xalancbmk_base.x86_64_sse -v t5.xml xalanc.xsl"
    ],
    "dump_at_s": [
-    15,
-    45,
-    90
+    10,
+    25,
+    40
    ],
    "note": "SPEC CPU2006 xalancbmk: ./xalancbmk_base.x86_64_sse -v t5.xml xalanc.xsl"
   },

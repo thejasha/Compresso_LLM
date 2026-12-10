@@ -1,6 +1,6 @@
 # Traces for the dynamic model
 
-Replay these four. Each directory is one gem5 writeback stream.
+Replay these four. That is the full handoff set — nothing else is required for the first traffic numbers.
 
 | Directory | Initial memory | Writebacks | Same-line rewrites | Role |
 |---|---|---:|---:|---|
@@ -8,6 +8,8 @@ Replay these four. Each directory is one gem5 writeback stream.
 | `soplex_ff0_n100000000` | zeros (no snapshot) | 228805 | 196872 | Long SPEC stream (best overflow stress) |
 | `perlbench_ff0_n100000000` | zeros (no snapshot) | 278406 | 187165 | Long SPEC stream (also rewrite-heavy) |
 | `omnetpp_ff0_n100000000` | zeros (no snapshot) | 45674 | 9399 | Medium SPEC stream |
+
+Other SPEC windows (calculix, gcc, GemsFDTD, mcf smoke) were captured locally for screening. They are **not** here: GemsFDTD barely rewrites in short windows, and calculix/gcc are weaker than the three SPEC streams above.
 
 ## Format
 
@@ -26,8 +28,9 @@ Replay these four. Each directory is one gem5 writeback stream.
 
 ## Suggested order
 
-1. `rewrite_hot` — fast sanity check  
-2. `soplex_ff0_n100000000` or `perlbench_ff0_n100000000` — real traffic / overflow numbers  
-3. `omnetpp_ff0_n100000000` — extra SPEC point if you want another workload  
+1. `rewrite_hot` — fast sanity check (snapshot path)
+2. `soplex_ff0_n100000000` — primary overflow / traffic stress
+3. `perlbench_ff0_n100000000` — second long SPEC point (similar stress)
+4. `omnetpp_ff0_n100000000` — medium SPEC point if you want another workload
 
-Scratch captures (GemsFDTD, gcc, calculix, mcf smoke, …) stay under `data/traces/` and are **not** committed; only this `dynamic/` handoff folder is.
+Stop after step 2 if you only need one real SPEC stream; 3 and 4 are extras, not prerequisites.

@@ -24,10 +24,12 @@ python3 sim/stub_replay.py data/traces/rewrite_hot/writebacks.bin
 #   rewrite_hot, soplex, perlbench, omnetpp — see that README for format.
 
 # Issue #18: SPEC2006 writebacks (UW course binaries; unpack next to repo as ../spec2006)
-# Times a MAX_INSTS window (default 10M). PinPoint start offsets are much later (~17e9 for mcf);
-# use this first to measure wall time before picking a longer window / adding fast-forward.
+# Single bench/window (default mcf, 10M instr, atomic). FF_INSTS skips ahead before capture.
 SKIP_REBUILD=1 bash sim/run-spec-writebacks.sh
-# SKIP_REBUILD=1 MAX_INSTS=10000000 BENCH=mcf bash sim/run-spec-writebacks.sh
+# SKIP_REBUILD=1 MAX_INSTS=100000000 BENCH=soplex FF_INSTS=0 bash sim/run-spec-writebacks.sh
+
+# Curated paper-ish set used for the dynamic handoff (no wrf; ~15 min/job budget):
+SKIP_REBUILD=1 bash sim/run-curated-pinpoints.sh
 ```
 
 `run-writebacks.sh` applies the hook, rebuilds gem5 if needed, runs the chosen workload, and writes:

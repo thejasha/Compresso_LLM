@@ -12,14 +12,17 @@ data/*
 !data/README.md
 !data/traces/
 data/traces/**
-!data/traces/**/
-!data/traces/**/trace.json
-# Hand the dynamic model one folder. Scratch captures stay ignored.
+# Only the dynamic-model handoff folder is tracked. Scratch captures stay local.
 !data/traces/dynamic/
 !data/traces/dynamic/**
 results/*
 !results/.gitkeep
-!results/*.md
+# Commit only stub replays for handed-off / sanity traces
+!results/stub_replay_write_array.md
+!results/stub_replay_rewrite_hot.md
+!results/stub_replay_soplex_ff0_n100000000.md
+!results/stub_replay_perlbench_ff0_n100000000.md
+!results/stub_replay_omnetpp_ff0_n100000000.md
 *.bin
 *.gguf
 !data/traces/dynamic/**/snapshot.bin
@@ -41,3 +44,7 @@ sim/runs/
 sim/workloads/write_array
 sim/workloads/rewrite_hot
 sim/workloads/*.o
+
+# Generated PinPoint batch lists (rebuild with list_*_pinpoints.py)
+sim/long_pinpoints.json
+

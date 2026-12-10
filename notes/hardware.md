@@ -4,7 +4,7 @@ Progress log for the gem5 / writeback side of Compresso_LLM.
 Use this for the progress report and final report. Keep `notes/local.md` for private notes; this file is committed.
 
 **Owner:** Jack (simulator / hardware)  
-**Branch:** `sim/table3-cae` (SPEC writeback traces in gem5; no zsim)  
+**Branch:** `main` (dynamic handoff merged via PR #22; SPEC capture tooling follows)  
 **Deadline:** December 15, 2026
 
 ## What this track contributes
@@ -68,10 +68,10 @@ LLM dumps stay with the LLM / capacity track. Full llama.cpp inside gem5 is usua
 
 - [x] [#5](https://github.com/thejasha/Compresso_LLM/issues/5) First-cut writeback tooling — **closed / done**
 - [x] [#17](https://github.com/thejasha/Compresso_LLM/issues/17) Rewrite-heavy gem5 writeback trace — `rewrite_hot`: 11688 records, **9479** same-line rewrites (`data/traces/rewrite_hot/`)
-- [ ] [#18](https://github.com/thejasha/Compresso_LLM/issues/18) **SPEC writeback traces in gem5** via PinPoint-style instruction windows — `sim/run-spec-writebacks.sh`. **Not zsim.** *(in progress)*
+- [x] [#18](https://github.com/thejasha/Compresso_LLM/issues/18) **SPEC writeback traces in gem5** via PinPoint-style windows — curated set captured; best streams handed off in `data/traces/dynamic/`. **Not zsim.**
 - [ ] LLM-related recording if feasible; depth 3/4 only if Dec 15 still has slack
 
-**Status (2026-12-09):** Static OK. Group testing dynamic on `rewrite_hot`. SPEC binaries unpacked at `../spec2006` (not in git). Path: time a **10M-instr** `mcf` capture first, then choose window length; later fast-forward to course PinPoints (`spec_pin_points_10M.txt`, earliest mcf ~17e9 instr).
+**Status (2026-12-09):** Static OK. Dynamic handoff on `main`: `rewrite_hot` + soplex/perlbench/omnetpp. SPEC binaries stay at `../spec2006` (not in git). Capture tooling: `sim/run-spec-writebacks.sh`, `sim/run-curated-pinpoints.sh`.
 
 ## Trace format (agreed with the group)
 
@@ -137,3 +137,4 @@ bash sim/run-hello.sh
 | 2026-12-09 | Curated batch **6/6 OK** (~73 min). Best dynamic: soplex (229k wb / 197k rewrites), perlbench (278k / 187k); omnetpp/calculix/gcc usable; GemsFDTD weak for overflows. |
 | 2026-12-09 | Closed #19 (not planned). It handed dynamic replay to the group. That work stays on the compresso track (#6); hardware issues stay on gem5 traces. |
 | 2026-12-09 | Dynamic handoff folder: `data/traces/dynamic/` with `rewrite_hot`, `soplex_ff0_n100000000`, `perlbench_ff0_n100000000`, `omnetpp_ff0_n100000000`. Smoke runs stay local. |
+| 2026-12-09 | Merged PR #22 (dynamic traces on `main`). Spec capture scripts + gitignore cleanup so scratch traces no longer show as dirty. |

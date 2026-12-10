@@ -40,11 +40,16 @@ PAPER_COL = {"baseline": "baseline", "+aligned_bins": "after_aligned_bins",
              "+md_cache_opt": "final"}  # fmt: skip
 
 
-def run_one(trace_dir: str, steps: bool = False) -> tuple[str, list[dict]]:
-    """Full Compresso with and without repacking; with `steps`, every Fig. 6 step too."""
+def run_one(trace_dir: str, steps: bool = False, which: int | None = None) -> tuple[str, list[dict]]:
+    """Full Compresso with and without repacking; with `steps`, every Fig. 6 step too.
+
+    `which` (0 or 1) runs only one of the Fig. 7 pair, so the two can use two cores.
+    """
     if steps:
         return Path(trace_dir).name, dynamic.fig6(trace_dir)
     pair = [(bar, step, c) for bar, step, c in dynamic.fig6_steps() if bar == "Fig. 7"]
+    if which is not None:
+        pair = [pair[which]]
     stats = dynamic.replay_many(trace_dir, [c for _, _, c in pair])
     return Path(trace_dir).name, [
         {"bar": bar, "step": step, **s.as_row()} for (bar, step, _), s in zip(pair, stats)
@@ -195,10 +200,18 @@ def main(argv: list[str] | None = None) -> int:
         else:
             todo.append(d)
     todo.sort(key=lambda d: Path(d, "writebacks.bin").stat().st_size, reverse=True)  # longest first
+    # Without --steps, each trace's two configs run as two tasks (twice the parallelism).
+    parts = [None] if args.steps else [0, 1]
+    partial: dict[str, list] = {}
     with ProcessPoolExecutor(args.jobs) as ex:
-        futs = {ex.submit(run_one, d, args.steps): d for d in todo}
+        futs = [ex.submit(run_one, d, args.steps, w) for d in todo for w in parts]
         for fut in as_completed(futs):
             name, rows = fut.result()
+            partial.setdefault(name, []).extend(rows)
+            if len(partial[name]) < len(parts) * len(rows):
+                continue
+            order = {"no repacking": 0, "repacking": 1}
+            rows = sorted(partial.pop(name), key=lambda r: order.get(r["step"], 0))
             (cache / f"{name}.json").write_text(json.dumps(rows))
             results[name] = rows
             print(f"done {name} ({len(results)}/{len(dirs)})", file=sys.stderr, flush=True)

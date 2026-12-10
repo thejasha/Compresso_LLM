@@ -6,10 +6,14 @@ dump has a NAME.tN.pages list of page virtual addresses; this script uses it:
 
 - Every virtual page seen in any dump gets a slot (pages in address order).
   Slot i is "physical" address i * 4096 in the trace.
-- snapshot.bin = the first dump laid out by slot (zero for pages not yet there).
-- For each later dump k, every 64 B line whose contents differ from the last
-  dump that had that page (or zero) is a writeback with cycle k, in slot order.
-  Pages missing from dump k (freed or swapped) produce no writebacks.
+- snapshot.bin = each page's contents in the first dump that has it. A page
+  that first shows up in a later dump counts as allocated with that data, not
+  as a zero page filled line by line (that made every new page look perfectly
+  compressible at the start and then overflow on every write).
+- For each later dump k, every 64 B line of a page that was already in an
+  earlier dump, and whose contents differ from the last dump that had it, is a
+  writeback with cycle k, in slot order. Pages missing from dump k (freed or
+  swapped) produce no writebacks.
 
 What these traces can't show (dump diffs, not a simulator): the real order of
 writes inside an interval, lines written more than once between dumps, LLC
@@ -62,7 +66,6 @@ def build(name: str, dumps_dir: Path, out_root: Path) -> Path:
     slots = sorted(set().union(*maps))
     out = out_root / name
     out.mkdir(parents=True, exist_ok=True)
-    zero_page = bytes(PAGE)
 
     with ExitStack() as st:
         mms = []
@@ -74,8 +77,11 @@ def build(name: str, dumps_dir: Path, out_root: Path) -> Path:
             i = maps[k].get(va)
             return None if i is None else mms[k][i * PAGE : (i + 1) * PAGE]
 
+        def first(va: int) -> bytes:
+            return next(p for k in range(len(bins)) if (p := page_of(k, va)) is not None)
+
         with open(out / "snapshot.bin", "wb") as snap:
-            snap.writelines(page_of(0, va) or zero_page for va in slots)
+            snap.writelines(first(va) for va in slots)
 
         def writebacks():
             for k in range(1, len(bins)):
@@ -84,8 +90,8 @@ def build(name: str, dumps_dir: Path, out_root: Path) -> Path:
                     if new is None:
                         continue
                     old = next((p for j in range(k - 1, -1, -1)
-                                if (p := page_of(j, va)) is not None), zero_page)  # fmt: skip
-                    if new == old:
+                                if (p := page_of(j, va)) is not None), None)  # fmt: skip
+                    if old is None or new == old:  # first appearance: in the snapshot
                         continue
                     for off in range(0, PAGE, LINE):
                         if new[off : off + LINE] != old[off : off + LINE]:
@@ -100,6 +106,7 @@ def build(name: str, dumps_dir: Path, out_root: Path) -> Path:
         "pages": len(slots),
         "pages_per_dump": [len(m) for m in maps],
         "writebacks": n,
+        "snapshot": "each page's first appearance (pages appearing later count as allocated)",
         "cycle": "dump index (1 = t0 -> t1, 2 = t1 -> t2); order inside an interval = address order",
     }
     (out / "trace.json").write_text(json.dumps(info, indent=2) + "\n")

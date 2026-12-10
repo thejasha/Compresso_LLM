@@ -1,0 +1,32 @@
+{
+  "simulator": "gem5",
+  "simulator_version": "26.0.0.0",
+  "workload": "omnetpp",
+  "workload_source": "SPEC CPU2006",
+  "config": "sim/configs/writeback_se.py",
+  "cpu": "AtomicSimpleCPU",
+  "clock": "1GHz",
+  "l1i": "16KiB",
+  "l1d": "16KiB",
+  "l2": "64KiB",
+  "cache_line_bytes": 64,
+  "mem": "DDR3_1600_8x8",
+  "mem_range": "2GiB",
+  "ff_insts": 0,
+  "max_insts": 100000000,
+  "initial_memory": "zeros",
+  "snapshot_file": null,
+  "writebacks_file": "writebacks.bin",
+  "writeback_record_bytes": 80,
+  "writeback_fields": [
+    "u64 tick",
+    "u64 phys_addr",
+    "64 B data"
+  ],
+  "note": "tick is gem5 curTick(), not a CPU cycle counter. No snapshot.bin: this window starts at instruction 0, so a line is zeros until its first writeback.",
+  "snapshot_bytes": 0,
+  "writeback_bytes": 3653920,
+  "writeback_records": 45674,
+  "unique_lines": 36275,
+  "same_line_rewrites": 9399
+}

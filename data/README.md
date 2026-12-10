@@ -5,9 +5,10 @@ snapshots, #5) and the Compresso tools (`python -m compresso.cli`, the page
 model and everything after it). If you produce dumps, follow this exactly; if
 you need to change it, change this file first and tell the team.
 
-Dumps are large and **never committed**: everything in `data/` except this
-README is gitignored. Put them under `data/dumps/` (LLM) or `data/traces/`
-(simulator).
+LLM dumps are large and **never committed**. Simulator scratch captures under
+`data/traces/` are gitignored too, except `trace.json`. The traces for the
+dynamic model are the exception: they live in `data/traces/dynamic/` and are
+committed. See `data/traces/dynamic/README.md`.
 
 ## Files
 

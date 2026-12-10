@@ -5,7 +5,9 @@ A trace directory (format agreed in #5) holds:
   snapshot.bin    memory at trace start, raw 64 B lines like any dump
   writebacks.bin  one 80 B record per LLC writeback, little-endian:
                   u64 cycle, u64 phys_addr (64 B aligned), 64 B new data
-  trace.json      simulator / workload info. Optional key `snapshot_base`
+  trace.json      simulator / workload info. `"initial_memory": "zeros"`
+                  means there is no snapshot.bin: memory starts all zero
+                  (gem5 windows from instruction 0). Optional key `snapshot_base`
                   (default 0): the physical address of snapshot.bin's first byte.
   reads.bin       optional: one 16 B record per LLC read miss to memory,
                   little-endian u64 cycle, u64 phys_addr. Without it only
@@ -54,7 +56,7 @@ class Read:
 class Trace:
     """Paths and info of one trace directory."""
 
-    snapshot: Path
+    snapshot: Path | None  # None: memory starts all zero
     writebacks: Path
     info: dict = field(default_factory=dict)
     reads: Path | None = None  # reads.bin, if the trace has one
@@ -125,11 +127,13 @@ def write_reads(path: str | Path, records: Iterable[Read]) -> int:
 def load_trace(directory: str | Path) -> Trace:
     d = Path(directory)
     snap, wbs = d / "snapshot.bin", d / "writebacks.bin"
-    for p in (snap, wbs):
-        if not p.is_file():
-            raise FileNotFoundError(f"trace file missing: {p}")
     info_path = d / "trace.json"
     info = json.loads(info_path.read_text()) if info_path.is_file() else {}
+    if not snap.is_file() and info.get("initial_memory") == "zeros":
+        snap = None
+    for p in (snap, wbs):
+        if p is not None and not p.is_file():
+            raise FileNotFoundError(f"trace file missing: {p}")
     reads = d / "reads.bin"
     return Trace(snap, wbs, info, reads if reads.is_file() else None)
 

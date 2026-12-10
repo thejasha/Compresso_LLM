@@ -497,3 +497,18 @@ def test_replay_merges_reads_by_cycle(tmp_path):
     trace.write_reads(d / "reads.bin", [trace.Read(1, 64), trace.Read(9, 128)])
     s = dynamic.replay(d, DynamicConfig())
     assert (s.writebacks, s.reads, s.accesses) == (1, 2, 3)
+
+
+def test_trace_without_snapshot_starts_from_zeros(tmp_path):
+    """gem5 traces from instruction 0 (#5) have no snapshot.bin: initial_memory = "zeros"."""
+    d = tmp_path / "t"
+    d.mkdir()
+    trace.write_writebacks(d / "writebacks.bin", [trace.Writeback(10, 8192, _bad_line())])
+    (d / "trace.json").write_text('{"initial_memory": "zeros"}')
+    t = trace.load_trace(d)
+    assert t.snapshot is None
+    s = dynamic.replay(d, DynamicConfig())
+    assert (s.writebacks, s.expansions) == (1, 1)
+    with pytest.raises(FileNotFoundError):  # no snapshot and no "zeros": still an error
+        (d / "trace.json").write_text("{}")
+        trace.load_trace(d)

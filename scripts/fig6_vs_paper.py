@@ -120,8 +120,8 @@ def report(results: dict[str, list[dict]], out: Path) -> str:
     paper, names = load_paper()
     lines = ["# Fig. 6 / Fig. 7: ours vs the paper (BPC 64-bit words unless the CSV says otherwise)", "",
              ("Extra accesses per access of an uncompressed system after each step "
-             "(data movement + metadata-cache misses). Ours: dump-diff traces, no reads, "
-             "so the denominator is writebacks only (an upper bound). Paper: Fig. 6, read "
+             "(data movement + metadata-cache misses). Traces without reads.bin (dump diffs, "
+             "current gem5 captures) divide by writebacks only: an upper bound. Paper: Fig. 6, read "
              "from the PDF (scripts/paper/fig6_compresso.csv)."), ""]  # fmt: skip
     matched = {b: names.get(b, "") for b in results if (names.get(b, ""), "8 sizes") in paper}
     lines += final_section(results, paper, matched)

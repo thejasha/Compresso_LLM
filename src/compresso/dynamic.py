@@ -556,7 +556,8 @@ def load_many(
     touched = {(wb.addr - t.base) // n for wb in trace.iter_writebacks(t.writebacks)}
     if t.reads is not None:
         touched |= {(r.addr - t.base) // n for r in trace.iter_reads(t.reads)}
-    for offset, lines, _ in page.iter_pages(t.snapshot, ACCESS, n):
+    snapshot = page.iter_pages(t.snapshot, ACCESS, n) if t.snapshot is not None else ()
+    for offset, lines, _ in snapshot:
         zero = not any(map(any, lines))
         bits = [0 if zero else compress(line)[1] for line in lines]
         for m in models:

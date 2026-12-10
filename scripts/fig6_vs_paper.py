@@ -25,11 +25,12 @@ import json
 import os
 import sys
 from concurrent.futures import ProcessPoolExecutor, as_completed
+from dataclasses import replace
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "src"))
-from compresso import dynamic
+from compresso import bpc, dynamic
 
 STEPS = {
     "8 sizes": ["baseline", "+aligned_bins", "+predictor", "+expansion", "+md_cache_opt"],
@@ -40,17 +41,20 @@ PAPER_COL = {"baseline": "baseline", "+aligned_bins": "after_aligned_bins",
              "+md_cache_opt": "final"}  # fmt: skip
 
 
-def run_one(trace_dir: str, steps: bool = False, which: int | None = None) -> tuple[str, list[dict]]:
+def run_one(
+    trace_dir: str, steps: bool = False, which: int | None = None, word_bits: int = 64
+) -> tuple[str, list[dict]]:
     """Full Compresso with and without repacking; with `steps`, every Fig. 6 step too.
 
     `which` (0 or 1) runs only one of the Fig. 7 pair, so the two can use two cores.
     """
+    cfg = replace(bpc.COMPRESSO, word_bits=word_bits)
     if steps:
-        return Path(trace_dir).name, dynamic.fig6(trace_dir)
+        return Path(trace_dir).name, dynamic.fig6(trace_dir, bpc_cfg=cfg)
     pair = [(bar, step, c) for bar, step, c in dynamic.fig6_steps() if bar == "Fig. 7"]
     if which is not None:
         pair = [pair[which]]
-    stats = dynamic.replay_many(trace_dir, [c for _, _, c in pair])
+    stats = dynamic.replay_many(trace_dir, [c for _, _, c in pair], bpc_cfg=cfg)
     return Path(trace_dir).name, [
         {"bar": bar, "step": step, **s.as_row()} for (bar, step, _), s in zip(pair, stats)
     ]
@@ -114,7 +118,7 @@ def final_section(results: dict[str, list[dict]], paper: dict, matched: dict) ->
 
 def report(results: dict[str, list[dict]], out: Path) -> str:
     paper, names = load_paper()
-    lines = ["# Fig. 6 / Fig. 7: ours vs the paper", "",
+    lines = ["# Fig. 6 / Fig. 7: ours vs the paper (BPC 64-bit words unless the CSV says otherwise)", "",
              ("Extra accesses per access of an uncompressed system after each step "
              "(data movement + metadata-cache misses). Ours: dump-diff traces, no reads, "
              "so the denominator is writebacks only (an upper bound). Paper: Fig. 6, read "
@@ -179,6 +183,8 @@ def main(argv: list[str] | None = None) -> int:
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawTextHelpFormatter)
     ap.add_argument("--traces", nargs="+", default=[str(ROOT / "data/traces/*")])
     ap.add_argument("--out", default=str(ROOT / "results/fig6"))
+    ap.add_argument("--word-bits", type=int, default=64,
+                    help="BPC word size (64 matches the static validation)")  # fmt: skip
     ap.add_argument("--steps", action="store_true", help="also every Fig. 6 step on both bars (slow)")
     ap.add_argument("--jobs", type=int, default=max(1, (os.cpu_count() or 2) // 2))
     args = ap.parse_args(argv)
@@ -189,7 +195,7 @@ def main(argv: list[str] | None = None) -> int:
     out = Path(args.out)
     out.mkdir(parents=True, exist_ok=True)
     # One JSON per trace, written as soon as it's done: a rerun skips finished traces.
-    cache = out / ("per_trace_steps" if args.steps else "per_trace")
+    cache = out / f"per_trace{'_steps' if args.steps else ''}_w{args.word_bits}"
     cache.mkdir(exist_ok=True)
     results = {}
     todo = []
@@ -204,7 +210,7 @@ def main(argv: list[str] | None = None) -> int:
     parts = [None] if args.steps else [0, 1]
     partial: dict[str, list] = {}
     with ProcessPoolExecutor(args.jobs) as ex:
-        futs = [ex.submit(run_one, d, args.steps, w) for d in todo for w in parts]
+        futs = [ex.submit(run_one, d, args.steps, w, args.word_bits) for d in todo for w in parts]
         for fut in as_completed(futs):
             name, rows = fut.result()
             partial.setdefault(name, []).extend(rows)

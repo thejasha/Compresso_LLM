@@ -43,6 +43,46 @@ Our Compresso model compared with the MICRO'18 paper on the same 30 benchmarks (
 | Aligned packing with holes vs packed | −23% | −13.6% |
 | No-transform path added to BPC | +13% memory saved | +5.6% memory saved |
 
+#### Where the Fig. 2 gap comes from, per benchmark
+
+Contribution = (ours − paper) / 30: how much each benchmark moves the 30-benchmark average. Share = contribution / total gap (BPC + LinePack gap −0.214, BPC + LCP gap −0.134); negative shares offset the gap. Sorted by BPC + LinePack contribution. Source: `results/fig2_30/validation_w64.csv`.
+
+| Benchmark | LinePack: ours | Paper | Contribution | Share | LCP: ours | Paper | Contribution | Share |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| **zeusmp** | 3.34 | 7.21 | −0.129 | 60% | 3.00 | 6.06 | −0.102 | 76% |
+| Forestfire | 1.29 | 2.46 | −0.039 | 18% | 1.09 | 1.74 | −0.022 | 16% |
+| gromacs | 1.60 | 2.49 | −0.030 | 14% | 1.55 | 2.20 | −0.022 | 16% |
+| libquantum | 1.32 | 2.19 | −0.029 | 13% | 1.31 | 1.88 | −0.019 | 14% |
+| tonto | 1.05 | 1.71 | −0.022 | 10% | 1.03 | 1.57 | −0.018 | 13% |
+| povray | 1.58 | 2.19 | −0.020 | 10% | 1.18 | 1.92 | −0.025 | 18% |
+| sphinx3 | 1.20 | 1.70 | −0.017 | 8% | 1.18 | 1.50 | −0.011 | 8% |
+| cactusADM | 1.59 | 2.02 | −0.014 | 7% | 1.58 | 1.90 | −0.011 | 8% |
+| hmmer | 1.06 | 1.46 | −0.013 | 6% | 1.01 | 1.42 | −0.014 | 10% |
+| Pagerank | 1.37 | 1.74 | −0.012 | 6% | 1.36 | 1.34 | +0.001 | 0% |
+| omnetpp | 1.38 | 1.74 | −0.012 | 6% | 1.08 | 1.32 | −0.008 | 6% |
+| namd | 1.44 | 1.74 | −0.010 | 5% | 1.43 | 1.66 | −0.008 | 6% |
+| soplex | 1.76 | 2.04 | −0.009 | 4% | 1.57 | 1.70 | −0.004 | 3% |
+| bzip2 | 2.62 | 2.89 | −0.009 | 4% | 2.56 | 2.84 | −0.009 | 7% |
+| bwaves | 1.07 | 1.30 | −0.008 | 4% | 1.05 | 1.12 | −0.002 | 2% |
+| gcc | 1.94 | 2.12 | −0.006 | 3% | 1.62 | 1.71 | −0.003 | 2% |
+| h264ref | 2.94 | 3.09 | −0.005 | 2% | 2.63 | 2.49 | +0.005 | −4% |
+| Graph500 | 2.07 | 2.19 | −0.004 | 2% | 2.05 | 1.77 | +0.009 | −7% |
+| perlbench | 1.22 | 1.31 | −0.003 | 1% | 1.08 | 1.15 | −0.002 | 2% |
+| leslie3d | 2.04 | 2.08 | −0.001 | 1% | 2.03 | 1.99 | +0.001 | −1% |
+| mcf | 1.00 | 1.00 | +0.000 | 0% | 1.00 | 1.00 | +0.000 | 0% |
+| lbm | 1.02 | 1.00 | +0.001 | 0% | 1.00 | 1.00 | +0.000 | 0% |
+| gobmk | 2.18 | 2.10 | +0.003 | −1% | 1.83 | 1.71 | +0.004 | −3% |
+| milc | 1.13 | 1.00 | +0.004 | −2% | 1.04 | 1.00 | +0.001 | −1% |
+| calculix | 1.60 | 1.34 | +0.009 | −4% | 1.57 | 1.27 | +0.010 | −8% |
+| xalancbmk | 1.54 | 1.14 | +0.013 | −6% | 1.24 | 1.07 | +0.006 | −4% |
+| sjeng | 2.40 | 1.92 | +0.016 | −7% | 1.81 | 1.37 | +0.015 | −11% |
+| GemsFDTD | 1.83 | 1.07 | +0.025 | −12% | 1.64 | 1.06 | +0.019 | −14% |
+| astar | 3.59 | 2.32 | +0.042 | −20% | 2.23 | 1.83 | +0.013 | −10% |
+| gamess | 4.23 | 2.27 | +0.065 | −30% | 3.97 | 2.17 | +0.060 | −45% |
+| **Average** | 1.81 | 2.03 | −0.214 | 100% | 1.62 | 1.76 | −0.134 | 100% |
+
+zeusmp alone is 60% of the LinePack gap and 76% of the LCP gap. Without it the LinePack gap falls from −10.6% to −4.8%, but that closer average is partly cancellation: the 20 benchmarks below the paper pull the average by −0.393, the 9 above it push by +0.179 (gamess, astar and GemsFDTD most). Graph500, run as the same program as in the paper, is within 5% (2.07 vs 2.19).
+
 ### Dynamic model
 
 Full Compresso (inflation room, predictor, expansion, metadata half entries, with and without repacking) replayed on writeback traces built from three memory dumps per benchmark.

@@ -83,6 +83,26 @@ Contribution = (ours − paper) / 30: how much each benchmark moves the 30-bench
 
 zeusmp alone is 60% of the LinePack gap and 76% of the LCP gap. Without it the LinePack gap falls from −10.6% to −4.8%, but that closer average is partly cancellation: the 20 benchmarks below the paper pull the average by −0.393, the 9 above it push by +0.179 (gamess, astar and GemsFDTD most). Graph500, run as the same program as in the paper, is within 5% (2.07 vs 2.19).
 
+#### Snapshot timing
+
+The table above uses one dump per benchmark, taken at a wall-clock time (t1, mostly 45 s). Instead, the paper (§VI-B, C) samples by instruction count at **10 CompressPoints of 200M instructions** per benchmark. It doesn't publish their offsets. It counts only resident pages (from `/proc` `pagemap` and `kpageflags`), as we do, so which memory is counted is probably not a cause of the gap.
+
+- **Wall-clock dump times (t0 / t1 / t2):** the BPC + LinePack average goes 1.99 / 1.81 / 1.66 (paper 2.03). The dump time alone moves the average more than the whole gap. 9 benchmarks change by more than 10% over the run, mostly arrays that start zeroed and fill (zeusmp 5.44 → 1.59, GemsFDTD 5.37 → 1.04).
+- **SimPoint offsets** (`scripts/collect_insn_dumps.py --points pinpoints`): the university SPEC package ships SimPoints for these exact binaries and inputs (`data/spec2006/pinpoints_64/`). Every offset falls inside our measured run lengths, which go up to 4.2 T instructions. The run was stopped early: 73 of 104 dumps, covering 19 of the 26 benchmarks. Using SimPoints where we have them and t1 for the rest:
+
+| Average (line ratio) | t1 | SimPoints estimate | Paper |
+| --- | --- | --- | --- |
+| BPC + LinePack, all 30 | 1.81 | 1.74 | 2.03 |
+| BPC + LinePack, without zeusmp | 1.76 | 1.73 | 1.85 |
+| BPC + LCP, all 30 | 1.62 | 1.58 | 1.76 |
+| BPC + LCP, without zeusmp | 1.58 | 1.57 | 1.61 |
+
+What this shows:
+- **The average hardly moves.** Per benchmark, 7 move closer to the paper and 3 further away, and the mean |ours − paper| goes from 0.72 to 0.68. GemsFDTD lands on its bar: 1.04 vs 1.07.
+- **zeusmp moves further away** (1.92 vs 7.21). The paper's zeusmp must come from a much more zero-filled region.
+- **sjeng's first SimPoint is left out.** It sits 0.35 G instructions in, during setup: 41×, which would put sjeng at 13.2.
+- **Some gaps aren't about timing.** gromacs, libquantum, tonto and hmmer stay put at every sampling point, so their gaps come from the binaries, the inputs or the model choices.
+
 ### Dynamic model
 
 Full Compresso (inflation room, predictor, expansion, metadata half entries, with and without repacking) replayed on writeback traces built from three memory dumps per benchmark.

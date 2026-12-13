@@ -8,7 +8,7 @@ from dataclasses import replace
 
 import pytest
 
-from compresso import bpc, cli, dump, fpxor
+from compresso import bdi, bpc, cli, dump, expsplit, fpxor
 
 LINE = 64
 
@@ -143,6 +143,48 @@ def test_line_bytes_128(synthetic, tmp_path):
     assert int(row["compressed_bits"]) == _direct(synthetic.read_bytes(), cfg)[0]
 
 
+def test_bdi_end_to_end(synthetic, tmp_path):
+    assert cli.main([str(synthetic), "--out", str(tmp_path), "-q", "--algo", "bdi"]) == 0
+    rows = _read_summary(tmp_path / "synth.bdi.summary.csv")
+    data = synthetic.read_bytes()
+    bits = binned = 0
+    for i in range(0, len(data), LINE):
+        line = data[i : i + LINE]
+        _, b = bdi.compress_line(line)
+        bits += b
+        binned += bpc.binned_bytes(line, b, bpc.COMPRESSO)
+    all_ = rows[("all", "all")]
+    assert int(all_["lines"]) == 30
+    assert int(all_["compressed_bits"]) == bits
+    assert int(all_["binned_bytes"]) == binned
+    assert (all_["algo"], all_["word_bits"], all_["try_no_transform"]) == ("bdi", "", "")
+    assert int(rows[("tag", "zeros")]["compressed_bits"]) == 8 * 4
+
+
+def test_expsplit_end_to_end(synthetic, tmp_path):
+    assert cli.main([str(synthetic), "--out", str(tmp_path), "-q", "--algo", "expsplit"]) == 0
+    rows = _read_summary(tmp_path / "synth.expsplit.summary.csv")
+    data = synthetic.read_bytes()
+    bits = binned = 0
+    for i in range(0, len(data), LINE):
+        line = data[i : i + LINE]
+        _, b = expsplit.compress_line(line)
+        bits += b
+        binned += bpc.binned_bytes(line, b, bpc.COMPRESSO)
+    all_ = rows[("all", "all")]
+    assert int(all_["lines"]) == 30
+    assert int(all_["compressed_bits"]) == bits
+    assert int(all_["binned_bytes"]) == binned
+    assert (all_["algo"], all_["word_bits"], all_["try_no_transform"]) == ("expsplit", "", "")
+
+
+def test_expsplit_line_bytes_128(synthetic, tmp_path):
+    args = ["--algo", "expsplit", "--line-bytes", "128", "--bins", "0,16,64,128"]
+    assert cli.main([str(synthetic), "--out", str(tmp_path), "-q", *args]) == 0
+    row = _read_summary(tmp_path / "synth.expsplit.summary.csv")[("all", "all")]
+    assert int(row["lines"]) == 15
+
+
 def test_fpxor_end_to_end(synthetic, tmp_path):
     assert cli.main([str(synthetic), "--out", str(tmp_path), "-q", "--algo", "fpxor"]) == 0
     rows = _read_summary(tmp_path / "synth.fpxor.summary.csv")
@@ -182,7 +224,7 @@ def test_trailing_partial_line_ignored(tmp_path, capsys):
 
 
 @pytest.mark.parametrize("size", [0, LINE - 1])
-@pytest.mark.parametrize("algo", ["bpc", "fpxor", "stub"])
+@pytest.mark.parametrize("algo", ["bpc", "bdi", "expsplit", "fpxor", "stub"])
 def test_no_complete_lines_returns_2(tmp_path, size, algo):
     p = tmp_path / "short.bin"
     p.write_bytes(bytes(size))
@@ -201,7 +243,6 @@ def test_no_complete_lines_returns_2(tmp_path, size, algo):
     [
         ["--line-bytes", "128"],  # needs explicit bins
         ["--bins", "0,8,32"],  # largest bin != line size
-        ["--algo", "bdi"],  # not implemented yet (#9)
         ["--sidecar", "nope.json"],
     ],
 )

@@ -1,0 +1,74 @@
+[
+  {
+    "bench": "GemsFDTD",
+    "start": 0,
+    "length": 100000000,
+    "weight": 17,
+    "note": "Paper-featured; extend PinPoint@0 to 100M for denser writebacks",
+    "binary": "/mnt/c/Users/Jack Mertes/Downloads/752/spec2006/GemsFDTD/GemsFDTD_base.x86_64_sse",
+    "workdir": "/mnt/c/Users/Jack Mertes/Downloads/752/spec2006/GemsFDTD",
+    "cmd_args": "",
+    "trace_name": "GemsFDTD_ff0_n100000000",
+    "est_minutes": 1.3
+  },
+  {
+    "bench": "soplex",
+    "start": 0,
+    "length": 100000000,
+    "weight": 1,
+    "note": "In Compresso SPEC set; 100M PinPoint @ 0",
+    "binary": "/mnt/c/Users/Jack Mertes/Downloads/752/spec2006/soplex/soplex_base.x86_64_sse",
+    "workdir": "/mnt/c/Users/Jack Mertes/Downloads/752/spec2006/soplex",
+    "cmd_args": "-s1 -e -m45000 pds-50.mps",
+    "trace_name": "soplex_ff0_n100000000",
+    "est_minutes": 1.3
+  },
+  {
+    "bench": "omnetpp",
+    "start": 0,
+    "length": 100000000,
+    "weight": 37,
+    "note": "In paper (metadata misses); one 100M window from start instead of many short ALTs",
+    "binary": "/mnt/c/Users/Jack Mertes/Downloads/752/spec2006/omnetpp/omnetpp_base.x86_64_sse",
+    "workdir": "/mnt/c/Users/Jack Mertes/Downloads/752/spec2006/omnetpp",
+    "cmd_args": "omnetpp.ini",
+    "trace_name": "omnetpp_ff0_n100000000",
+    "est_minutes": 1.3
+  },
+  {
+    "bench": "calculix",
+    "start": 100000000,
+    "length": 100000000,
+    "weight": 4,
+    "note": "In Compresso SPEC set; 100M PinPoint after 100M FF",
+    "binary": "/mnt/c/Users/Jack Mertes/Downloads/752/spec2006/calculix/calculix_base.x86_64_sse",
+    "workdir": "/mnt/c/Users/Jack Mertes/Downloads/752/spec2006/calculix",
+    "cmd_args": "hyperviscoplastic",
+    "trace_name": "calculix_ff100000000_n100000000",
+    "est_minutes": 2.7
+  },
+  {
+    "bench": "gcc",
+    "start": 1090000000,
+    "length": 10000000,
+    "weight": 16,
+    "note": "In Compresso SPEC set; earliest short PinPoint (~15 min)",
+    "binary": "/mnt/c/Users/Jack Mertes/Downloads/752/spec2006/gcc/gcc_base.x86_64_sse",
+    "workdir": "/mnt/c/Users/Jack Mertes/Downloads/752/spec2006/gcc",
+    "cmd_args": "input/scilab.i -o scilab.s",
+    "trace_name": "gcc_ff1090000000_n10000000",
+    "est_minutes": 14.7
+  },
+  {
+    "bench": "perlbench",
+    "start": 0,
+    "length": 100000000,
+    "weight": 30,
+    "note": "In Compresso SPEC set; one 100M window from start (skip tiny 7M ALT dupes)",
+    "binary": "/mnt/c/Users/Jack Mertes/Downloads/752/spec2006/perlbench/perlbench_base.x86_64_sse",
+    "workdir": "/mnt/c/Users/Jack Mertes/Downloads/752/spec2006/perlbench",
+    "cmd_args": "-Ilib checkspam.pl 2500 5 25 11 150 1 1 1 1",
+    "trace_name": "perlbench_ff0_n100000000",
+    "est_minutes": 1.3
+  }
+]

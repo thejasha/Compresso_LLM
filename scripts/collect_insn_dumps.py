@@ -21,7 +21,7 @@ recorded.
 
 Each dump is compressed right away with the static model of
 validate_vs_paper.py (64-bit BPC words) and deleted, so the disk never holds
-more than a few dumps. Per-dump metrics: results/insn/<mode>/NAME.pK.json.
+more than a few dumps (unless --keep DIR). Per-dump metrics: results/insn/<mode>/NAME.pK.json.
 
 Usage:
   python scripts/collect_insn_dumps.py --points count
@@ -177,7 +177,7 @@ def run_one(spec: dict, targets: list[tuple[int, float]], tmp: Path, done_q: que
             "missed_targets": missed}  # fmt: skip
 
 
-def compressor(q: queue.Queue, out: Path, jobs: int, log) -> None:
+def compressor(q: queue.Queue, out: Path, jobs: int, log, keep: Path | None = None) -> None:
     with ProcessPoolExecutor(jobs, initializer=vp._init_worker, initargs=(64,)) as pool:
         while (path := q.get()) is not None:
             t = time.monotonic()
@@ -187,7 +187,11 @@ def compressor(q: queue.Queue, out: Path, jobs: int, log) -> None:
             rec.update({k: v for k, v in m.items() if k != "hist"})
             (out / f"{path.stem}.json").write_text(json.dumps(rec, indent=1) + "\n")
             for suf in (".bin", ".pages", ".json"):
-                path.with_suffix(suf).unlink(missing_ok=True)
+                if keep is None:
+                    path.with_suffix(suf).unlink(missing_ok=True)
+                else:  # NAME.pK -> NAME.tK, the names build_dump_traces.py reads
+                    name, k = path.stem.rsplit(".p", 1)
+                    shutil.move(path.with_suffix(suf), keep / f"{name}.t{k}{suf}")
             log(f"  compressed {path.stem}: {m['mib']:.0f} MiB, line {m['line_ratio']:.2f}, "
                 f"LCP {m['lcp_line_ratio']:.2f}, zero {m['zero_page_pct']:.0f}% "
                 f"({time.monotonic() - t:.0f} s, {q.qsize()} queued)")  # fmt: skip
@@ -201,6 +205,8 @@ def main(argv: list[str] | None = None) -> int:
     ap.add_argument("--jobs", type=int, default=12, help="compression worker processes")
     ap.add_argument("--tmp", default=str(ROOT / "data/bench-insn"))
     ap.add_argument("--min-free-gb", type=float, default=40)
+    ap.add_argument("--keep", metavar="DIR", help="keep the dumps in DIR as NAME.tK.{bin,pages,json} "
+                    "(for scripts/bench/build_dump_traces.py --dumps DIR) instead of deleting them")
     args = ap.parse_args(argv)
 
     specs = load_specs()
@@ -237,7 +243,10 @@ def main(argv: list[str] | None = None) -> int:
 
     log(f"{mode}: {len(plan)} benchmarks, {sum(map(len, plan.values()))} dumps")
     q: queue.Queue = queue.Queue()
-    comp = threading.Thread(target=compressor, args=(q, out, args.jobs, log))
+    keep = Path(args.keep) if args.keep else None
+    if keep:
+        keep.mkdir(parents=True, exist_ok=True)
+    comp = threading.Thread(target=compressor, args=(q, out, args.jobs, log, keep))
     comp.start()
     todo = sorted(plan, key=lambda n: -counts.get(n, {}).get("insn", 0))  # longest first
     results = {}

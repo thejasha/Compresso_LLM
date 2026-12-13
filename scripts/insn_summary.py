@@ -2,7 +2,7 @@
 
 Per benchmark: the SimPoint-weighted mean ratio (results/insn/pinpoints) and
 the plain mean over K evenly spaced points (results/insn/uniformK), next to
-the wall-clock t1 dump (results/fig2_30/validation_w64.csv) and the paper.
+the t1 dump at 1/2 of the run (results/fig2_uniform3_t1/validation_w64.csv) and the paper.
 Benchmarks without SimPoints (sphinx3 and the 3 non-SPEC ones) fall back to
 their uniform mean (or t1 if there is none) in the "SimPoints" averages, marked with *.
 
@@ -44,7 +44,7 @@ def main() -> None:
     args = ap.parse_args()
     lines = (ROOT / "scripts/paper/fig2_compresso.csv").read_text().splitlines()
     paper = {r["benchmark"]: r for r in csv.DictReader(x for x in lines if not x.startswith("#"))}
-    t1_text = (ROOT / "results/fig2_30/validation_w64.csv").read_text().splitlines()
+    t1_text = (ROOT / "results/fig2_uniform3_t1/validation_w64.csv").read_text().splitlines()
     t1 = {r["benchmark"]: r for r in csv.DictReader(t1_text)}
     pp, un = load("pinpoints", set(args.skip)), load(args.uniform, set(args.skip))
     names = sorted(set(t1) | set(un), key=lambda n: list(paper).index(t1[n]["paper_benchmark"])
@@ -69,7 +69,7 @@ def main() -> None:
         rows.append(row)
 
     f = lambda x: f"{x:.2f}" if isinstance(x, float) else "-"
-    print("| Benchmark | Paper | t1 (wall clock) | SimPoints (weighted) | Uniform mean | Uniform min–max | "
+    print("| Benchmark | Paper | t1 (1/2 of the run) | SimPoints (weighted) | Uniform mean | Uniform min–max | "
           "Zero pages: SimPoints / uniform |")
     print("| --- | --- | --- | --- | --- | --- | --- |")
     for r in rows:
